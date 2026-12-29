@@ -470,3 +470,78 @@ html.lenis,html.lenis body{scroll-behavior:auto!important}
 .github-star-pill .star-count{min-width:17px;text-align:center;font-variant-numeric:tabular-nums;border-left:1px solid #ffffff25;padding-left:9px;color:#e4def3}
 .homepage .github-star-pill .icon{width:16px;height:16px}
 @media(max-width:520px){.homepage .github-star-pill{gap:6px;padding-inline:10px;min-height:38px;font-size:12px}.github-star-pill .star-count{padding-left:7px}}
+
+/* R4: tactile web-only interactions, adapted from Aeri's GPL site motion. */
+.motion-controls[hidden]{display:none!important}
+.homepage .button,.homepage .github-star-pill,.homepage .inline-link{transition:transform .28s cubic-bezier(.16,1,.3,1),background-color .22s,border-color .22s,box-shadow .3s,color .22s}
+.homepage .button:active,.homepage .github-star-pill:active,.look-controls label:active,.preview-switch button:active,.demo-transport button:active{transform:scale(.97)}
+@media(hover:hover) and (pointer:fine){.homepage .button-primary:hover{box-shadow:0 0 0 5px #ffffff13,0 14px 35px -12px #a88aff9c}.homepage .github-star-pill:hover{background:#ffffff1a;border-color:#bba8ff9c;color:white}.homepage .inline-link:hover .icon{transform:translateX(4px)}.homepage .nav-links a{transition:color .22s,background-color .22s}.homepage .nav-links a:hover{color:#fff}.homepage .repo-stats a:hover .icon{transform:scale(1.12)}}
+.homepage .inline-link .icon,.homepage .repo-stats .icon{transition:transform .25s cubic-bezier(.16,1,.3,1)}
+html.js-motion .homepage [data-reveal]{transition:opacity .72s cubic-bezier(.16,1,.3,1),transform .72s cubic-bezier(.16,1,.3,1);transition-delay:var(--rise-delay,0ms)}
+html.js-motion .homepage [data-reveal]:not(.is-visible){transform:translateY(26px)}
+html.js-motion .homepage [data-reveal]:focus-within{opacity:1;transform:none;transition-delay:0ms}
+[data-glow]{--glow-angle:0deg;--glow-active:0;position:relative}
+[data-glow]::after{content:"";position:absolute;inset:-1px;border-radius:inherit;border:1.5px solid transparent;background:conic-gradient(from calc(var(--glow-angle) - 52deg),transparent 0deg,#8e6ce9 23deg,#e4c5ff 52deg,#75c7fe 76deg,transparent 104deg,transparent 360deg) border-box;-webkit-mask:linear-gradient(#fff 0 0) padding-box,linear-gradient(#fff 0 0);-webkit-mask-composite:xor;mask-composite:exclude;opacity:var(--glow-active);transition:opacity .3s;pointer-events:none;z-index:3}
+.feature-icon{transition:transform .32s cubic-bezier(.16,1,.3,1),background-color .25s,color .25s}
+@media(hover:hover) and (pointer:fine){.feature-card:hover .feature-icon{transform:translateY(-3px) scale(1.08);background:#a789ff30;color:#e4d5ff}.theme-sample:hover .theme-mock{transform:translateY(-2px) scale(1.015)}.launcher-icons figure:hover img{transform:translateY(-5px) scale(1.05)}}
+/* Spotlight keeps both real development screenshots visible and keeps their layout stable. */
+.preview-switch{display:flex;justify-content:center;gap:7px;flex-wrap:wrap;margin:16px auto 5px}
+.preview-switch button,.demo-transport button{font:inherit;color:#e6dcfc;cursor:pointer;border:1px solid #d8c6ff34;background:#171522;border-radius:999px;min-height:44px;padding:8px 18px;transition:transform .2s,background-color .25s,color .25s,border-color .25s}
+.preview-switch button[aria-pressed=true]{background:#eee8ff;border-color:#eee8ff;color:#20172e}
+.native-phone{transition:opacity .52s cubic-bezier(.16,1,.3,1),transform .7s cubic-bezier(.16,1,.3,1)}
+[data-preview-choice="disc"] [data-preview-phone="karaoke"],[data-preview-choice="karaoke"] [data-preview-phone="disc"]{opacity:.58;transform:scale(.965)}
+[data-preview-choice="disc"] [data-preview-phone="disc"],[data-preview-choice="karaoke"] [data-preview-phone="karaoke"]{transform:scale(1.035)}
+/* Original silent lyric fixture: native range, direct line seek, smooth typed color variables. */
+@property --demo-1{syntax:'<color>';inherits:true;initial-value:#1b4e74}
+@property --demo-2{syntax:'<color>';inherits:true;initial-value:#172d4a}
+@property --demo-3{syntax:'<color>';inherits:true;initial-value:#08182d}
+@property --demo-accent{syntax:'<color>';inherits:true;initial-value:#b8e5ff}
+.lyric-demo-stage{transition:--demo-1 .65s cubic-bezier(.16,1,.3,1),--demo-2 .65s cubic-bezier(.16,1,.3,1),--demo-3 .65s cubic-bezier(.16,1,.3,1),--demo-accent .65s cubic-bezier(.16,1,.3,1)}
+.demo-lyric-list{display:grid;gap:7px;min-width:0}
+.demo-lyric-line{font:inherit;text-align:left;line-height:1.24;font-weight:650;background:none;border:0;padding:5px 0;min-height:43px;color:#efe9ff99;transition:opacity .35s,transform .45s cubic-bezier(.16,1,.3,1),color .35s;transform-origin:left center;min-width:0;overflow-wrap:anywhere;cursor:pointer}
+.demo-lyric-line:disabled{cursor:default}
+.demo-lyric-line.is-current{color:#fff;transform:scale(1.035);font-weight:800;text-shadow:0 0 20px color-mix(in srgb,var(--demo-accent) 35%,transparent)}
+html.js-motion .demo-lyric-line.is-current{color:transparent;background-image:linear-gradient(90deg,#fff 0 var(--lyric-fill,100%),#efe9ff9c var(--lyric-fill,100%) 100%);background-clip:text;-webkit-background-clip:text;text-shadow:none}
+.demo-lyric-line.is-past{opacity:.56}
+.demo-lyric-line:focus-visible{outline-offset:3px}
+@media(hover:hover) and (pointer:fine){.demo-lyric-line:not(:disabled):hover{color:white;opacity:1}.look-controls label:hover{border-color:#c4b4f761}.preview-switch button:not([aria-pressed=true]):hover{background:#2a2540}}
+.look-controls label{transition:transform .2s,background-color .3s,color .3s,border-color .3s}
+.demo-transport{display:flex;align-items:center;gap:9px;font-size:12px;color:#eee8ff;font-variant-numeric:tabular-nums;margin-top:9px}
+.demo-transport button{display:grid;place-items:center;width:44px;height:44px;padding:0;background:#ffffffeb;color:#221b37}
+.demo-transport button .icon{width:21px;height:21px}
+.demo-transport input[type=range]{flex:1;width:0;min-width:65px;accent-color:var(--demo-accent);cursor:pointer;min-height:44px}
+.demo-transport input[type=range]:focus-visible{outline:2px solid var(--demo-accent);outline-offset:3px}
+.demo-art .artwork,.disc-feature .record-label .artwork{animation:vyn-record-turn 14s linear infinite;animation-play-state:paused}
+.lyric-demo.is-demo-playing .demo-art .artwork,.disc-feature.is-motion-active .record-label .artwork{animation-play-state:running}
+@keyframes vyn-record-turn{to{transform:rotate(360deg)}}
+/* Interactive, local-only color and launcher icon selection. */
+.theme-mock,.launcher-icons img{transition:transform .5s cubic-bezier(.16,1,.3,1),box-shadow .3s,opacity .5s}
+.theme-select,.icon-select{position:absolute;inset:0;cursor:pointer;border:0;background:none;border-radius:inherit;z-index:4;min-height:44px;width:100%}
+.theme-sample.is-chosen{border-color:#c6b3ff9c;box-shadow:0 0 0 2px #c6b3ff23}
+.theme-sample.is-chosen .theme-mock{transform:scale(1.012)}
+.theme-sample:has(.theme-select:focus-visible),.launcher-icons figure:has(.icon-select:focus-visible){outline:3px solid var(--accent);outline-offset:3px}
+.theme-selection-note{text-align:center;color:#d4c9f4;font-size:13px;margin:12px 0 0}
+.launcher-icons figure{position:relative;border-radius:15px}
+.launcher-icons figure.is-chosen img{box-shadow:0 0 0 2px #cdbbfa,0 0 24px #c09aff33}
+.launcher-preview{display:flex;align-items:center;gap:12px;margin-top:20px}
+.launcher-preview img{width:62px;height:62px;object-fit:contain;border-radius:24%;box-shadow:0 8px 26px #0005}
+.launcher-preview strong,.launcher-preview small{display:block;color:#f4efff}.launcher-preview small{font-size:12px;color:#bdb3d1;margin-top:3px}
+/* SVG paths communicate the flow through the engine, not a decorative universal animation. */
+.engine-diagram.has-beams .engine-column::before{display:none}
+.engine-beams{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;z-index:-1}
+.engine-beams .beam-track{fill:none;stroke:#bda7ff35;stroke-width:1.4}
+.engine-beams .beam-pulse{fill:none;stroke:var(--beam-color,#c7b6ff);stroke-width:2.3;stroke-linecap:round;stroke-dasharray:90 1000;animation:vyn-engine-beam var(--beam-duration,3.6s) var(--beam-delay,0s) cubic-bezier(.5,0,.3,1) infinite;animation-play-state:paused}
+.engine-diagram.is-motion-active .beam-pulse{animation-play-state:running}
+@keyframes vyn-engine-beam{from{stroke-dashoffset:90}to{stroke-dashoffset:-1000}}
+@media(max-width:760px){.engine-beams{display:none}.engine-diagram.has-beams .engine-column::before{display:block}}
+/* Two-direction FAQ animation preserves native details semantics with no JS. */
+.faq-answer{overflow:hidden}
+.homepage .faq-list details .faq-answer p{margin:0;padding:0 28px 22px 0}
+.homepage .faq-list details.js-accordion:not(.is-open) summary::after{transform:rotate(90deg)}
+.homepage .faq-list details.js-accordion.is-open summary::after{transform:rotate(0)}
+.homepage .faq-list summary{transition:color .2s}
+@media(hover:hover) and (pointer:fine){.homepage .faq-list summary:hover{color:#d8c8ff}}
+@media(max-width:600px){.demo-lyric-line{min-height:44px;font-size:17px}.demo-lyric-list{gap:0}.demo-transport{gap:7px}.demo-transport button{min-height:44px}.launcher-preview img{width:48px;height:48px}.preview-switch button{padding:8px 14px}}
+@media(prefers-reduced-motion:reduce){html.js-motion .homepage [data-reveal],.homepage [data-reveal],.homepage .button,.homepage .github-star-pill,.feature-icon,.native-phone,.lyric-demo-stage,.demo-lyric-line,.look-controls label,.theme-mock,.launcher-icons img,.preview-switch button,.demo-transport button,.faq-list summary,.homepage .inline-link .icon{transition:none!important;transform:none!important;transition-delay:0ms!important}.demo-art .artwork,.disc-feature .record-label .artwork,.engine-beams .beam-pulse{animation:none!important}.engine-beams .beam-pulse,[data-glow]::after{opacity:0!important}.demo-lyric-line.is-current{color:#fff!important;background:none!important}}
+.engine-diagram{isolation:isolate}
+.demo-static-rail[hidden]{display:none!important}

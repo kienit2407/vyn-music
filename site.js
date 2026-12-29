@@ -117,6 +117,175 @@
     resize(); sync();
   }
 
+  // The site's directional glow, screenshot selection, animated FAQ and engine-beam
+  // patterns are adapted from Aeri's GPL-3.0 site/main.js, a5bff248.
+  function installInteractions(reduced) {
+    if (!document.body.classList.contains('homepage')) return;
+    const all = (selector, from = document) => [...from.querySelectorAll(selector)];
+    const one = (selector, from = document) => from.querySelector(selector);
+    const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
+    const fine = matchMedia('(hover: hover) and (pointer: fine)');
+    all('.feature-grid').forEach(grid => all('[data-reveal]', grid).forEach((el, i) => el.style.setProperty('--rise-delay', `${(i % 3) * 70}ms`)));
+
+    // Directional glow is painted only near the pointer and runs only until it settles.
+    const cards = all('[data-glow]');
+    let mx = -10000, my = -10000, glowFrame = 0;
+    const angles = new WeakMap();
+    const clearGlow = () => {
+      cancelAnimationFrame(glowFrame); glowFrame = 0;
+      cards.forEach(el => el.style.setProperty('--glow-active', '0'));
+    };
+    const paintGlow = () => {
+      glowFrame = 0;
+      if (reduced.matches || !fine.matches || document.hidden) { clearGlow(); return; }
+      let moving = false;
+      for (const el of cards) {
+        const r = el.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+        const near = r.bottom > 0 && r.top < innerHeight && mx > r.left - 48 && mx < r.right + 48 && my > r.top - 48 && my < r.bottom + 48;
+        el.style.setProperty('--glow-active', near ? '1' : '0');
+        if (!near) continue;
+        const target = Math.atan2(my - cy, mx - cx) * 180 / Math.PI + 90;
+        const previous = angles.get(el) ?? target;
+        const delta = ((target - previous + 540) % 360) - 180;
+        const next = previous + delta * .14;
+        angles.set(el, next);
+        el.style.setProperty('--glow-angle', `${next.toFixed(2)}deg`);
+        if (Math.abs(delta) > .3) moving = true;
+      }
+      if (moving) glowFrame = requestAnimationFrame(paintGlow);
+    };
+    const pokeGlow = () => { if (mx > -5000 && !glowFrame && fine.matches && !reduced.matches && !document.hidden) glowFrame = requestAnimationFrame(paintGlow); };
+    if (cards.length) {
+      document.addEventListener('pointermove', event => { if (event.pointerType !== 'touch') { mx = event.clientX; my = event.clientY; pokeGlow(); } }, { passive: true });
+      document.addEventListener('pointerleave', () => { mx = my = -10000; clearGlow(); });
+      addEventListener('scroll', pokeGlow, { passive: true });
+      document.addEventListener('visibilitychange', () => { if (document.hidden) clearGlow(); });
+      reduced.addEventListener?.('change', clearGlow); fine.addEventListener?.('change', clearGlow);
+    }
+
+    const previews = one('[data-preview-switch]');
+    if (previews) {
+      const figure = previews.closest('.app-preview'), buttons = all('[data-preview-mode]', previews);
+      const select = mode => { figure.dataset.previewChoice = mode; buttons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.previewMode === mode))); };
+      buttons.forEach(b => b.addEventListener('click', () => select(b.dataset.previewMode)));
+      select('both'); previews.hidden = false;
+    }
+
+    // The only timeline is a silent, original website illustration. Nothing requests or plays audio.
+    const demo = one('.lyric-demo');
+    const range = demo && one('[data-demo-seek]', demo), play = demo && one('[data-demo-play]', demo), timeEl = demo && one('[data-demo-time]', demo);
+    const lines = demo ? all('[data-demo-line]', demo) : [];
+    if (demo && range && play && timeEl && lines.length) {
+      let t = 12, playing = !reduced.matches, visible = false, seeking = false, raf = 0, last = 0, drawn = -1, previousActive = -1;
+      const render = () => {
+        const active = Math.min(lines.length - 1, Math.floor(t / 6));
+        if (active !== previousActive) {
+          lines.forEach((line,i) => {
+            line.classList.toggle('is-current', i === active); line.classList.toggle('is-past', i < active);
+            if (i === active) line.setAttribute('aria-current','true'); else line.removeAttribute('aria-current');
+          });
+          previousActive = active;
+        }
+        lines[active].style.setProperty('--lyric-fill', `${clamp((t-active*6)/5*100,0,100).toFixed(1)}%`);
+        const value = t.toFixed(1);
+        if (Number(range.value) !== Number(value)) range.value = value;
+        const sec = Math.floor(t);
+        if (sec !== drawn) { timeEl.textContent = `0:${String(sec).padStart(2,'0')}`; range.setAttribute('aria-valuetext', `${sec} of 30 seconds`); drawn = sec; }
+      };
+      const active = () => visible && playing && !document.hidden && !seeking;
+      const sync = () => {
+        demo.classList.toggle('is-demo-playing', active() && !reduced.matches);
+        play.setAttribute('aria-pressed',String(playing)); play.setAttribute('aria-label',playing?'Pause silent preview':'Play silent preview');
+        one('use',play)?.setAttribute('href',playing?'#icon-pause':'#icon-play');
+        if (active()) { if (!raf) { last = 0; raf = requestAnimationFrame(loop); } }
+        else { cancelAnimationFrame(raf); raf = 0; last = 0; }
+      };
+      const loop = now => {
+        raf = 0;
+        if (!active()) { last = 0; return; }
+        if (!last || now-last >= 1000/30-1) { if (last) t=(t+Math.min(.1,(now-last)/1000))%30; last=now; render(); }
+        raf=requestAnimationFrame(loop);
+      };
+      play.addEventListener('click',() => { playing=!playing; sync(); });
+      lines.forEach(line => { line.disabled=false; line.addEventListener('click', () => { t=Number(line.dataset.demoLine)+.03; render(); if (!reduced.matches) playing=true; sync(); }); });
+      range.addEventListener('input',() => { t=clamp(Number(range.value),0,29.999); render(); });
+      range.addEventListener('pointerdown',() => { seeking=true; sync(); });
+      const release = () => { if (seeking) { seeking=false; sync(); } };
+      addEventListener('pointerup',release,{passive:true}); addEventListener('pointercancel',release,{passive:true});
+      range.addEventListener('blur',release);
+      if ('IntersectionObserver' in window) new IntersectionObserver(entries => { visible=entries[0]?.isIntersecting===true; sync(); },{threshold:.15}).observe(demo);
+      else { visible=true; playing=false; }
+      document.addEventListener('visibilitychange',sync);
+      reduced.addEventListener?.('change',() => { if (reduced.matches) playing=false; sync(); });
+      one('.demo-static-rail',demo).hidden=true; one('.demo-transport',demo).hidden=false;
+      render(); sync();
+    }
+
+    const themeButtons = all('[data-theme-select]');
+    if (demo && themeButtons.length) {
+      const radios = all('input[name="lyric-color"]',demo), note=one('[data-theme-note]');
+      const choose = name => {
+        const radio=radios.find(r=>r.id===`look-${name}`); if (!radio) return;
+        radio.checked=true;
+        themeButtons.forEach(b=>{const on=b.dataset.themeSelect===name;b.setAttribute('aria-pressed',String(on));b.closest('.theme-sample').classList.toggle('is-chosen',on);});
+        if(note) note.textContent=`${name[0].toUpperCase()}${name.slice(1)} selected for the silent preview.`;
+      };
+      radios.forEach(r=>r.addEventListener('change',()=>{ if(r.checked) choose(r.id.slice(5)); }));
+      themeButtons.forEach(b=>{b.hidden=false;b.addEventListener('click',()=>choose(b.dataset.themeSelect));});
+      if(note) note.hidden=false;
+      choose(radios.find(r=>r.checked)?.id.slice(5)||'ocean');
+    }
+    const iconButtons=all('[data-icon-select]'), iconPreview=one('[data-launcher-preview]'), iconName=one('[data-launcher-name]');
+    if(iconButtons.length&&iconPreview&&iconName){
+      iconPreview.closest('.launcher-preview').hidden=false;
+      let selected='Vyn', anim;
+      const choose=b=>{
+        iconButtons.forEach(x=>{const on=x===b;x.setAttribute('aria-pressed',String(on));x.closest('figure').classList.toggle('is-chosen',on);});
+        if(selected===b.dataset.iconSelect)return;
+        selected=b.dataset.iconSelect; iconName.textContent=selected; iconPreview.src=b.dataset.iconSrc;
+        anim?.cancel(); if(!reduced.matches&&iconPreview.animate) anim=iconPreview.animate([{opacity:.35,transform:'scale(.9)'},{opacity:1,transform:'scale(1)'}],{duration:420,easing:'cubic-bezier(.16,1,.3,1)'});
+      };
+      iconButtons.forEach(b=>{b.hidden=false;b.addEventListener('click',()=>choose(b));});choose(iconButtons[0]);
+    }
+
+    const observeMotion = el => {
+      if(!el||!('IntersectionObserver' in window))return;
+      let visible=false;
+      const sync=()=>el.classList.toggle('is-motion-active',visible&&!document.hidden&&!reduced.matches);
+      new IntersectionObserver(entries=>{visible=entries[0]?.isIntersecting===true;sync();},{threshold:.12}).observe(el);
+      reduced.addEventListener?.('change',sync); document.addEventListener('visibilitychange',sync);
+    };
+    observeMotion(one('.disc-feature'));
+    const diagram=one('.engine-diagram');
+    if(diagram&&'ResizeObserver' in window){
+      const ns='http://www.w3.org/2000/svg', svg=document.createElementNS(ns,'svg');svg.classList.add('engine-beams');svg.setAttribute('aria-hidden','true');diagram.prepend(svg);
+      const build=()=>{
+        svg.replaceChildren();const wide=innerWidth>760;diagram.classList.toggle('has-beams',wide);if(!wide)return;
+        const box=diagram.getBoundingClientRect(),hub=one('.engine-hub',diagram).getBoundingClientRect();if(!box.width||!box.height)return;
+        svg.setAttribute('viewBox',`0 0 ${box.width} ${box.height}`);
+        const pt=(r,side)=>[ (side==='l'?r.left:r.right)-box.left,r.top-box.top+r.height/2 ];
+        const beam=(from,to,i,color)=>{
+          const [x1,y1]=from,[x2,y2]=to,mid=(x1+x2)/2,d=`M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2}`;
+          for(const kind of ['beam-track','beam-pulse']){const path=document.createElementNS(ns,'path');path.setAttribute('d',d);path.setAttribute('class',kind);if(kind==='beam-pulse'){path.setAttribute('pathLength','1000');path.style.setProperty('--beam-color',color);path.style.setProperty('--beam-delay',`${i*.48}s`);path.style.setProperty('--beam-duration',`${3.2+(i%3)*.5}s`);}svg.append(path);}
+        };
+        const cols=all('.engine-column',diagram);all('.engine-node',cols[0]).forEach((node,i)=>beam(pt(node.getBoundingClientRect(),'r'),pt(hub,'l'),i,'#a78eff'));all('.engine-node',cols[1]).forEach((node,i)=>beam(pt(hub,'r'),pt(node.getBoundingClientRect(),'l'),i+3,'#81caff'));
+      };
+      new ResizeObserver(build).observe(diagram);addEventListener('resize',build,{passive:true});document.fonts?.ready.then(build);build();observeMotion(diagram);
+    }
+
+    // Native details remain readable without scripts; height is animated both ways.
+    const faqs=all('.faq-list details'), animations=new WeakMap();
+    const setFaq=(item,open)=>{
+      const body=one('.faq-answer',item);if(!body)return;
+      const from=item.open?body.getBoundingClientRect().height:0;animations.get(item)?.cancel();item.classList.toggle('is-open',open);if(open)item.open=true;
+      if(reduced.matches||!body.animate){item.open=open;animations.delete(item);return;}
+      const to=open?body.scrollHeight:0, animation=body.animate([{height:`${from}px`,opacity:open?Math.min(1,from/Math.max(1,to)):1},{height:`${to}px`,opacity:open?1:0}],{duration:380,easing:'cubic-bezier(.16,1,.3,1)'});
+      animations.set(item,animation);animation.onfinish=()=>{if(animations.get(item)!==animation)return;animations.delete(item);item.open=open;};
+    };
+    faqs.forEach(item=>{item.classList.add('js-accordion');item.classList.toggle('is-open',item.open);one('summary',item).addEventListener('click',event=>{event.preventDefault();const open=!item.classList.contains('is-open');if(open)faqs.forEach(other=>{if(other!==item&&other.classList.contains('is-open'))setFaq(other,false);});setFaq(item,open);});});
+    reduced.addEventListener?.('change',()=>{if(reduced.matches)faqs.forEach(item=>{animations.get(item)?.cancel();animations.delete(item);item.open=item.classList.contains('is-open');});});
+  }
+
   const start = () => {
     const root = document.documentElement;
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -205,6 +374,7 @@
       history.replaceState(null, '', id);
     });
     heroWarp(document.querySelector('[data-warp="hero"]'), reduced);
+    installInteractions(reduced);
     document.addEventListener('focusin', event => {
       const target = event.target.closest?.('[data-reveal]');
       if (target) target.classList.add('is-visible');
@@ -247,7 +417,11 @@
     const formatter = new Intl.NumberFormat(document.documentElement.lang || undefined);
     const validCount = n => Number.isSafeInteger(n) && n >= 0;
     const validStats = data => data && validCount(data.stars) && validCount(data.forks);
-    const setText = (nodes, value) => nodes.forEach(node => { node.textContent = value; });
+    const setText = (nodes, value) => nodes.forEach(node => {
+      if (node.textContent === value) return;
+      node.textContent = value;
+      if (!reduced.matches && node.animate) node.animate([{opacity:.35,transform:'translateY(3px)'},{opacity:1,transform:'translateY(0)'}],{duration:300,easing:'cubic-bezier(.16,1,.3,1)'});
+    });
     const setStatus = value => { if (status) status.textContent = value; };
     const display = data => {
       if (validStats(data.stats)) {
