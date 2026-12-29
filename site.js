@@ -35,6 +35,75 @@
     };
     configureMotion();
     reduced.addEventListener?.('change', configureMotion);
+
+    // Same Lenis 1.3.26 scroll settings as Aeri's GPL-3.0 site:
+    // https://github.com/grapedjuice/aeri (Lenis itself is MIT; see vendor license).
+    let lenis = null, scrollFrame = 0;
+    const header = document.querySelector('.site-header');
+    const frame = document.querySelector('[data-scrollframe]');
+    const device = document.querySelector('[data-device]');
+    const aurora = document.querySelector('.aurora');
+    let scrollQueued = false;
+    const updateStage = () => {
+      scrollQueued = false;
+      header?.classList.toggle('is-scrolled', scrollY > 24);
+      if (!frame || !device) return;
+      if (reduced.matches || innerWidth <= 700) {
+        device.style.setProperty('--rot', '0deg');
+        device.style.setProperty('--scale', '1');
+        return;
+      }
+      const p = Math.min(1, Math.max(0, (innerHeight - frame.getBoundingClientRect().top) / (innerHeight * 1.25)));
+      const ease = 1 - (1 - p) ** 2;
+      device.style.setProperty('--rot', `${(17 * (1 - ease)).toFixed(2)}deg`);
+      device.style.setProperty('--scale', (1.025 - .025 * ease).toFixed(4));
+    };
+    const queueStage = () => {
+      if (!scrollQueued) {
+        scrollQueued = true;
+        requestAnimationFrame(updateStage);
+      }
+    };
+    const setupScroll = () => {
+      cancelAnimationFrame(scrollFrame);
+      lenis?.destroy();
+      lenis = null;
+      if (!reduced.matches && typeof window.Lenis === 'function') {
+        lenis = new window.Lenis({ lerp: 0.11, wheelMultiplier: 1 });
+        const tick = time => {
+          if (!lenis) return;
+          lenis.raf(time);
+          scrollFrame = requestAnimationFrame(tick);
+        };
+        lenis.on('scroll', queueStage);
+        scrollFrame = requestAnimationFrame(tick);
+      }
+      queueStage();
+    };
+    setupScroll();
+    reduced.addEventListener?.('change', setupScroll);
+    addEventListener('scroll', queueStage, { passive: true });
+    addEventListener('resize', queueStage, { passive: true });
+    document.addEventListener('click', event => {
+      const link = event.target.closest?.('a[href^="#"]');
+      if (!lenis || !link || link.classList.contains('skip-link') || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.shiftKey || event.metaKey || event.altKey) return;
+      const id = link.getAttribute('href');
+      const target = id.length > 1 ? document.getElementById(id.slice(1)) : null;
+      if (!target) return;
+      event.preventDefault();
+      target.classList.add('is-visible');
+      target.setAttribute('tabindex', '-1');
+      target.focus({ preventScroll: true });
+      // Lenis already accounts for the root scroll-padding; no second header offset.
+      lenis.scrollTo(target, { duration: 1.4 });
+      history.replaceState(null, '', id);
+    });
+    if (aurora && 'IntersectionObserver' in window) {
+      const observer = new IntersectionObserver(entries => {
+        aurora.classList.toggle('active', entries[0]?.isIntersecting === true);
+      });
+      observer.observe(aurora);
+    }
     document.addEventListener('focusin', event => {
       const target = event.target.closest?.('[data-reveal]');
       if (target) target.classList.add('is-visible');

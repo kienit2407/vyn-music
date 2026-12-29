@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="744" height="744" viewBox="140 140 744 744">
+  <!-- Website-only transparent variant of Vyn's existing native launch mark. -->
+  <defs><linearGradient id="v" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#D8C9FF"/><stop offset="1" stop-color="#8B61E6"/></linearGradient></defs>
+  <circle cx="512" cy="512" r="346" fill="none" stroke="#BFA9FF" stroke-width="18"/>
+  <path d="M317 321 L512 691 L707 321" fill="none" stroke="url(#v)" stroke-width="112" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="512" cy="477" r="28" fill="#BFA9FF"/>
+</svg>
