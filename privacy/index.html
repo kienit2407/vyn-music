@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="How Vyn Mobile handles Google sign-in, YouTube playlist data, local files, optional recognition and your privacy choices.">
+  <title>Privacy Policy · Vyn Mobile</title>
+  <link rel="icon" href="../assets/vyn-logo.png" type="image/png">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="../" aria-label="Vyn Mobile home">
+        <img src="../assets/vyn-logo.png" alt="" width="36" height="36">
+        <span>Vyn</span>
+      </a>
+      <nav class="nav-links" aria-label="Main navigation">
+        <a href="../">Home</a>
+        <a href="../privacy/" aria-current="page">Privacy</a>
+        <a href="../terms/">Terms</a>
+      </nav>
+    </div>
+  </header>
+  <main class="container legal-page" id="main">
+    <p class="eyebrow">VYN MOBILE · LEGAL</p>
+    <h1>Privacy Policy</h1>
+    <p class="muted">Effective December 29, 2026</p>
+    <p>Vyn is an independent, experimental native music player for mobile devices. This policy describes the Vyn Mobile beta and this project website, including the optional Google-connected playlist feature. Vyn is not affiliated with Google, YouTube, or the Aeri project.</p>
+
+    <nav aria-label="Privacy policy sections" class="legal-toc">
+      <ul>
+        <li><a href="#google">Google sign-in and YouTube data</a></li>
+        <li><a href="#local">Files, settings and local data</a></li>
+        <li><a href="#services">Network and optional services</a></li>
+        <li><a href="#control">Your choices, sign-out and deletion</a></li>
+        <li><a href="#website">This website and support</a></li>
+      </ul>
+    </nav>
+
+    <section id="google" aria-labelledby="google-heading">
+      <h2 id="google-heading">1. Google sign-in and YouTube data</h2>
+      <p>Vyn uses <a href="https://developers.google.com/youtube/v3">YouTube API Services</a> for its Google-connected playlist management feature. Google Sign-In is optional; local playback and other available signed-out features do not require a Google account. Google's own handling of your information is described in the <a href="https://www.google.com/policies/privacy/">Google Privacy Policy</a>.</p>
+      <p>When you choose to sign in, Google's native identity services handle account selection and authentication. Vyn receives your Google display name, email address and, when available, a profile-image URL so it can identify the connected account and show its avatar. Vyn does not ask you to provide your Google password to the app.</p>
+
+      <h3>Permissions and why we request them</h3>
+      <dl>
+        <dt><strong>Read-only YouTube access — <code>youtube.readonly</code></strong></dt>
+        <dd>
+          <p>Requested with sign-in or when you connect your library. Vyn uses this permission to display playlists you own and the items in a playlist you open. The API returns information such as playlist identifiers, titles, descriptions, privacy settings, artwork, item counts and playlist-item identifiers, plus available video titles, artwork and channel or artist metadata.</p>
+        </dd>
+        <dt><strong>YouTube management access — <code>youtube.force-ssl</code></strong></dt>
+        <dd>
+          <p>Requested separately when you confirm a playlist edit, not as a condition of initial sign-in. Google describes this permission broadly because the API does not offer a playlist-only write scope. Vyn uses it for the playlist changes you request: creating a playlist, changing its name, description or visibility, adding or removing items, or deleting a playlist you own. New playlists default to private unless you choose another visibility. If you decline this extra permission, you can continue using the read-only library when its read permission is available.</p>
+        </dd>
+      </dl>
+      <p>The connected playlist feature sends these requests directly to Google's documented YouTube Data API over HTTPS. An access token supplied by Google's SDK is used for the request and is not saved in Vyn's settings or passed to its separate playback-authentication mechanism. The API's playlist permission does not grant Vyn a license to download or extract audio.</p>
+
+      <h3>How Google data is used and kept</h3>
+      <p>Vyn uses the connected account profile and authorized playlist data for the account, library and playlist functions described above, not for advertising, selling user data or building unrelated marketing profiles. The profile and fetched library are held in app memory for the connected session. On iOS, the Google SDK can retain credentials through its own secure system storage so it can restore your sign-in. On Android, Google's Credential Manager and authorization services manage account selection and authorization; Vyn's current profile is held in the running app.</p>
+      <p>If you choose to use a playlist item elsewhere in the player, relevant media identifiers or metadata may also become part of your local queue or playback state and the corresponding lookup requests. A successful sign-out clears the connected profile and playlist library from memory; it does not necessarily erase unrelated local files, playback state, artwork caches or diagnostics.</p>
+    </section>
+
+    <section id="local" aria-labelledby="local-heading">
+      <h2 id="local-heading">2. Files, settings and local data</h2>
+      <p>The app keeps data on your device to restore the experience between launches. Depending on your use, this can include appearance and playback settings, your current queue and resume position, playlist positions, imported audio and lyric files, saved metadata, artwork, lyrics and caches. Local files are kept in app-managed storage or in file locations you select. Imported audio and lyrics are not uploaded to a Vyn-operated audio library by the ordinary local import action.</p>
+      <p>Vyn creates diagnostic logs on the device and retains the latest and previous run's log. These can contain technical details, errors, media titles or artists and other contextual information. Please review logs before sharing them for support and do not include credentials or other private information.</p>
+      <p>Local preferences and saved files normally remain until you change or remove them, clear the relevant cache or remove the app's data. Clearing a cache is not the same as deleting your imported files, account authorization or all settings.</p>
+    </section>
+
+    <section id="services" aria-labelledby="services-heading">
+      <h2 id="services-heading">3. Network and optional services</h2>
+      <p>Vyn has network-dependent discovery, artwork, search and lyric features, as well as its optional Google playlist connection. Requests to these services may contain search terms, media identifiers, title or artist metadata, network information and ordinary technical request details needed to return results. The separate Google-connected playlist authorization uses the official API described in section&nbsp;1.</p>
+
+      <h3>Recognition and microphone</h3>
+      <p>If you choose the song-recognition tool, the app requests microphone permission from your operating system. It analyzes a brief sample on the device to produce an audio fingerprint, then sends the fingerprint and associated request metadata to the Shazam matching service. Microphone access is requested for recognition, not for routine local playback. You can stop recognition or deny microphone access. The recognition code does not obtain your real GPS coordinates. Vyn is not endorsed by or affiliated with Shazam.</p>
+
+      <h3>Lyrics and other optional integrations</h3>
+      <p>Lyrics, artwork and related metadata may be retrieved from external providers, including LRCLib and other lyric services used by the app. An external lookup may send information about the selected track, such as its title and artist. Optional integrations, when enabled and configured, may also communicate with their respective providers — for example, listening-history services such as Last.fm or ListenBrainz can receive listening information for scrobbling.</p>
+      <p>These external services operate under their own terms and privacy policies; their processing, retention and availability are not controlled by this project. Some integrations are experimental or unavailable in particular builds. Vyn does not use the Google playlist access token as a login credential for these other integrations.</p>
+    </section>
+
+    <section id="control" aria-labelledby="control-heading">
+      <h2 id="control-heading">4. Your choices, sign-out and deletion</h2>
+      <ul>
+        <li><strong>Use Vyn without Google:</strong> you may remain signed out or decline requested Google permissions. Google-connected library actions that need those permissions will not be available.</li>
+        <li><strong>Sign out:</strong> use Settings → Account → Sign out. A successful sign-out clears the current Google profile and fetched playlist library in Vyn and signs the app out through the native identity service.</li>
+        <li><strong>Withdraw Google authorization:</strong> sign-out is not the same as revoking permission at Google. You can revoke Vyn's access at any time in <a href="https://security.google.com/settings/security/permissions">Google Account security permissions</a> (Google may display this under third-party connections). After revoking, sign out and close the app to clear its current session.</li>
+        <li><strong>Remove local data:</strong> remove selected downloads or imported files using the available file/library controls, and clear caches in settings. To remove the full local app state, use your operating system's app-data or delete-app controls. On iOS, choose Delete App rather than Offload App if you intend to remove app documents; separately revoke Google authorization and sign out first. Files exported elsewhere must be removed from that location separately.</li>
+        <li><strong>Contact the developer:</strong> email <a href="mailto:votrungkien240705@gmail.com">votrungkien240705@gmail.com</a> for privacy questions or help removing data associated with your use of Vyn.</li>
+      </ul>
+      <p>The beta does not currently provide a single in-app control for revoking the Google grant and erasing every category of local data at once. Google provides its own revocation controls. Deleting the app or signing out does not delete playlists from your Google account; changes to those playlists must be requested explicitly through the connected feature or managed on YouTube itself.</p>
+    </section>
+
+    <section id="website" aria-labelledby="website-heading">
+      <h2 id="website-heading">5. This website and contacting us</h2>
+      <p>This informational website is hosted on GitHub Pages. Its home page may retrieve public repository information from the GitHub API, such as public project statistics. The site does not request Google sign-in, playlist access or your music library. This project does not add advertising trackers or analytics scripts to these pages. GitHub, as the hosting provider, may handle ordinary website request information according to its <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">privacy statement</a>.</p>
+      <p>If you contact the project by email, we receive the message, return address and any attachments or diagnostics you decide to share so we can address your request. Avoid sending passwords, access tokens, or private files that are not needed to resolve the issue.</p>
+      <p>Google-connected features remain in beta and may be limited by testing permissions or verification. This policy explains the current design; it is not a statement of approval by Google. If the app's data practices change, this page will be updated to describe the change and any new permissions will be requested where required.</p>
+      <p><strong>Privacy contact:</strong> <a href="mailto:votrungkien240705@gmail.com">votrungkien240705@gmail.com</a>.</p>
+      <p>See also the <a href="../terms/">Vyn Terms of Use</a>, the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, and the <a href="https://developers.google.com/youtube/terms/developer-policies">YouTube API Services Developer Policies</a>.</p>
+    </section>
+  </main>
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span>Vyn Mobile · Independent open-source project</span>
+      <nav aria-label="Legal navigation">
+        <a href="../">Home</a>
+        <a href="../privacy/" aria-current="page">Privacy</a>
+        <a href="../terms/">Terms</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>
