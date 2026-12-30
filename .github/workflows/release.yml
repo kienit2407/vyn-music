@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: public-release-${{ github.ref }}
+  group: vyn-public-release
   cancel-in-progress: false
 
 env:
@@ -25,15 +25,24 @@ jobs:
           persist-credentials: false
       - name: Validate version tag and package metadata
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          python3 - <<'PY'
-          import os, plistlib, re, tomllib, xml.etree.ElementTree as ET
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = kienit2407/vyn-music
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,isDraft,isPrerelease > "$RUNNER_TEMP/vyn-existing-releases.json"
+          python3 - "$RUNNER_TEMP/vyn-existing-releases.json" <<'PY'
+          import json, os, plistlib, re, sys, tomllib, xml.etree.ElementTree as ET
           from pathlib import Path
           tag=os.environ["GITHUB_REF_NAME"]
           match=re.fullmatch(r"v(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)",tag)
           assert match, "Expected a vMAJOR.MINOR.PATCH tag"
           major, minor, patch=map(int,match.groups())
           assert minor < 100 and patch < 100
+          for release in json.load(open(sys.argv[1])):
+              if release["isDraft"] or release["isPrerelease"]: continue
+              prior=re.fullmatch(r"v([0-9]+)[.]([0-9]+)[.]([0-9]+)",release["tagName"])
+              if prior: assert (major,minor,patch)>tuple(map(int,prior.groups())), "Release version must increase"
           version=tag[1:]
           build=major*10000+minor*100+patch
           assert 1 <= build <= 2100000000
@@ -142,6 +151,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: ios-unsigned-ipa
@@ -160,6 +172,7 @@ jobs:
           test -s Vyn-Android-arm64-release.apk
           test -s Vyn-iOS-unsigned.ipa
           sha256sum Vyn-Android-arm64-release.apk Vyn-iOS-unsigned.ipa > SHA256SUMS.txt
+          python3 ../mobile/make-sidestore-source.py Vyn-iOS-unsigned.ipa "$GITHUB_REF_NAME" SHA256SUMS.txt vyn-sidestore.json
           cat > RELEASE_NOTES.md <<'NOTES'
           Vyn public mobile sideload release, built from the tagged public source.
 
@@ -171,7 +184,47 @@ jobs:
           - Back up important local data before changing app signing identity.
 
           [Install and update instructions](https://github.com/kienit2407/vyn-music/blob/main/docs/install.md).
+
+          The SideStore source is available at:
+          https://github.com/kienit2407/vyn-music/releases/latest/download/vyn-sidestore.json
+          Add it in SideStore's Sources screen to discover updates.
           NOTES
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+          # Keep all assets and the source feed private in a draft until their
+          # uploaded sizes and digests match the verified runner outputs.
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
             --title "Vyn $GITHUB_REF_NAME" --notes-file RELEASE_NOTES.md \
-            Vyn-Android-arm64-release.apk Vyn-iOS-unsigned.ipa SHA256SUMS.txt
+            Vyn-Android-arm64-release.apk Vyn-iOS-unsigned.ipa SHA256SUMS.txt vyn-sidestore.json
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" > "$RUNNER_TEMP/vyn-release-draft.json"
+          python3 - "$RUNNER_TEMP/vyn-release-draft.json" > "$RUNNER_TEMP/vyn-missing-digests.txt" <<'VERIFY_RELEASE'
+          import hashlib, json, os, pathlib, sys
+          release=json.load(open(sys.argv[1]))
+          assert release["draft"] is True and release["tag_name"]==os.environ["GITHUB_REF_NAME"]
+          expected={"Vyn-Android-arm64-release.apk","Vyn-iOS-unsigned.ipa","SHA256SUMS.txt","vyn-sidestore.json"}
+          assets=release["assets"]
+          assert len(assets)==len(expected) and {a["name"] for a in assets}==expected
+          for a in assets:
+              path=pathlib.Path(a["name"])
+              assert a["state"]=="uploaded" and a["size"]==path.stat().st_size
+              with path.open("rb") as f: digest="sha256:"+hashlib.file_digest(f,"sha256").hexdigest()
+              if not a.get("digest"):
+                  print(path.name)
+              else:
+                  assert a["digest"]==digest
+          VERIFY_RELEASE
+          # Older GitHub API responses may not expose a digest; in that case
+          # re-download the exact approved draft asset and compare its bytes.
+          if [[ -s "$RUNNER_TEMP/vyn-missing-digests.txt" ]]; then
+            check_dir="$(mktemp -d "$RUNNER_TEMP/vyn-check.XXXXXXXX")"
+            while IFS= read -r asset; do
+              gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --dir "$check_dir"
+              cmp "$asset" "$check_dir/$asset"
+            done < "$RUNNER_TEMP/vyn-missing-digests.txt"
+          fi
+          icon="$(python3 -c 'import json; print(json.load(open("vyn-sidestore.json"))["iconURL"])')"
+          curl --fail --silent --show-error --location --retry 3 --max-time 30 "$icon" -o "$RUNNER_TEMP/vyn-source-icon.png"
+          python3 -c 'import pathlib,sys; assert pathlib.Path(sys.argv[1]).read_bytes().startswith(bytes.fromhex("89504e470d0a1a0a"))' "$RUNNER_TEMP/vyn-source-icon.png"
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          # Confirm the stable feed points at the just-published release.
+          curl --fail --silent --show-error --location --retry 5 --retry-all-errors --max-time 60 \
+            "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/vyn-sidestore.json" -o "$RUNNER_TEMP/vyn-live-source.json"
+          cmp vyn-sidestore.json "$RUNNER_TEMP/vyn-live-source.json"

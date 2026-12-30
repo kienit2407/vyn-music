@@ -49,7 +49,11 @@ need JIT.
    [official SideStore FAQ](https://docs.sidestore.io/docs/faq).
 
 A refresh extends the signature; it does not download a newer app version.
-For a Vyn update, install the newer IPA through SideStore using the same
+Once a public release is available, you can also add Vyn as a SideStore source
+using the stable official GitHub Releases asset URL:
+`https://github.com/kienit2407/vyn-music/releases/latest/download/vyn-sidestore.json`.
+Add this URL in SideStore's Sources screen; SideStore can then discover new
+versions. You can still install a downloaded IPA manually. Updates use the same
 account and app identity. Different signing identities may not preserve a
 previous Xcode-installed copy or its data. Back up important local files first.
 Do not revoke an existing signing certificate unless you understand that it
@@ -72,5 +76,5 @@ Before each release, update Cargo.toml/Cargo.lock and both native manifests (inc
 Create and push an annotated version tag (for example `v1.0.0`) on the
 reviewed main commit. GitHub Actions builds both platforms, validates the
 packages, and creates the release only if both packages pass. The release
-contains the APK, unsigned IPA, and SHA256SUMS.txt; it does not publish a
+contains the APK, unsigned IPA, SHA256SUMS.txt, and the SideStore source JSON generated from the verified IPA; it does not publish a
 developer profile or private SDK credentials.
