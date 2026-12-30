@@ -382,3 +382,23 @@ mobile-action-unavailable = Vui lòng thử lại sau.
 
 mobile-offline-play-title = Không có kết nối Internet
 mobile-offline-play-body = Không thể phát bài hát
+
+mobile-update-title = Cập nhật ứng dụng
+mobile-update-installed = Phiên bản hiện tại
+mobile-update-latest = Phiên bản mới nhất
+mobile-update-checking = Đang kiểm tra cập nhật…
+mobile-update-current = Bạn đang dùng bản mới nhất.
+mobile-update-no-release = Chưa có bản phát hành công khai.
+mobile-update-no-asset = Chưa có bộ cài đã xác minh cho thiết bị này.
+mobile-update-available = Có bản cập nhật mới
+mobile-update-downloading = Đang tải…
+mobile-update-verified = Bản cập nhật đã được xác minh.
+mobile-update-permission = Cho phép cài đặt từ ứng dụng này trong Cài đặt hệ thống, rồi bấm Cài đặt lại.
+mobile-update-installer = Tiếp tục trong trình cài đặt hệ thống.
+mobile-update-failed = Chưa thể kiểm tra hoặc chuẩn bị bản cập nhật. Vui lòng thử lại sau.
+mobile-update-not-checked = Kiểm tra phiên bản mới.
+mobile-update-no-notes = Chưa có ghi chú phát hành.
+mobile-update-release-page = Trang phát hành
+mobile-update-install = Cài đặt
+mobile-update-action = Cập nhật
+mobile-update-later = Để sau

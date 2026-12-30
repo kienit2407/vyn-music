@@ -9,11 +9,27 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="application/vnd.android.package-archive" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.MANAGE_UNKNOWN_APP_SOURCES" />
+            <data android:scheme="package" />
+        </intent>
+    </queries>
     <application
         android:label="Vyn"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
         android:debuggable="true">
+        <provider android:name=".UpdateFileProvider"
+            android:authorities="dev.ytmrs.mobile.updatefiles"
+            android:exported="false" android:grantUriPermissions="true">
+            <grant-uri-permission android:pathPrefix="/apk/" />
+        </provider>
         <service android:name=".PlaybackService" android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
         <activity

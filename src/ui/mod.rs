@@ -60,6 +60,8 @@ pub use titlebar::{
 };
 #[cfg(any(target_os = "android", target_os = "ios"))]
 mod mobile;
+#[cfg(any(target_os="ios",target_os="android"))]
+mod mobile_update_ui;
 #[cfg(any(target_os = "android", target_os = "ios"))]
 #[path = "mobile/audio_details.rs"]
 mod mobile_audio_details;
@@ -1239,6 +1241,8 @@ pub struct App {
 
     // updates
     updater: Option<crate::update::Updater>,
+    #[cfg(any(target_os="ios",target_os="android"))]
+    mobile_updater: crate::mobile_update::Updater,
     /// The cache Settings › Storage measures and clears.
     storage: crate::cache::Storage,
     auto_update: bool,
@@ -1726,6 +1730,8 @@ impl App {
             #[cfg(any(target_os = "ios", target_os = "android"))]
             mobile_language_dirty: false,
             updater: None,
+            #[cfg(any(target_os="ios",target_os="android"))]
+            mobile_updater: Default::default(),
             storage: Default::default(),
             auto_update: get("auto_update").is_none_or(|v| v == "1"),
             update_nightly: crate::update::launch_nightly(
@@ -3137,6 +3143,7 @@ impl eframe::App for App {
         #[cfg(any(target_os = "android", target_os = "ios"))]
         self.sync_mobile_recap();
         self.sync_server_queue(refocused, now);
+        #[cfg(not(any(target_os="ios",target_os="android")))]
         self.tick_updates(ctx, now);
         let np = widgets::NowPlaying {
             song: self.playing_song(),
@@ -3851,6 +3858,8 @@ impl eframe::App for App {
         }
         theme::set_mode(&ctx, bar_light);
         self.draw_dialog(&ctx);
+        #[cfg(any(target_os="ios",target_os="android"))]
+        mobile_update_ui::dialog(self,&ctx);
         #[cfg(any(target_os = "ios", target_os = "android"))]
         mobile::playlists::draw_editor(self, &ctx);
         #[cfg(any(target_os = "ios", target_os = "android"))]

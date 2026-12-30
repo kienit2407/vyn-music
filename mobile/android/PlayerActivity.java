@@ -41,6 +41,11 @@ public final class PlayerActivity extends NativeActivity {
     public int currentLauncherIcon() { return LauncherIcons.current(this); }
     public boolean setLauncherIcon(int index) { return LauncherIcons.set(this, index); }
 
+    // Only the explicit verified update action calls this handoff.
+    public String vynInstallVerifiedUpdate(String path, String sha256, String versionName) {
+        return AndroidUpdate.open(this, path, sha256, versionName);
+    }
+
     // NativeActivity normally reports drawing finished as soon as the render
     // thread is notified. Keep the system starting window until that thread presents.
     private boolean startupGateOpen;

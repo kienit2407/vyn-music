@@ -32,6 +32,7 @@ lyrics with a phone-first player.
 | Timed lyrics | Import your own LRC or text files and save manually selected lyrics on your device. |
 | Personalization | Preset themes, artwork-based colors, launcher icons and a community theme catalog. |
 | Listening insights | Local listening history and recap. |
+| Updates | Dedicated update settings, official GitHub release metadata, verified Android installer handoff and SideStore on iOS. |
 
 ## Development status
 

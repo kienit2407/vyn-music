@@ -380,6 +380,18 @@ void ytm_open_link(const char *url) {
     });
 }
 
+// Called only after the user chooses Update; SideStore owns any installation.
+void vyn_open_sidestore_update(const char *primary, const char *fallback) {
+    NSURL *target = [NSURL URLWithString:@(primary)];
+    NSURL *web = [NSURL URLWithString:@(fallback)];
+    if (!target || !web) return;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [UIApplication.sharedApplication openURL:target options:@{} completionHandler:^(BOOL ok) {
+            if (!ok) [UIApplication.sharedApplication openURL:web options:@{} completionHandler:nil];
+        }];
+    });
+}
+
 typedef void (*VynMicrophoneCompletion)(uint64_t generation, int allowed);
 void ytm_microphone(uint64_t generation, VynMicrophoneCompletion done) {
     [AVAudioApplication requestRecordPermissionWithCompletionHandler:^(BOOL allowed) {

@@ -4269,6 +4269,7 @@ pub(super) enum SettingsTab {
     Downloads,
     Shortcuts,
     Advanced,
+    Updates,
     About,
 }
 
@@ -4296,7 +4297,7 @@ mod tab_icons {
 
 impl SettingsTab {
     /// In the order they're listed.
-    pub(super) const ALL: [Self; 18] = [
+    pub(super) const ALL: [Self; 19] = [
         Self::Playback,
         Self::Sound,
         Self::Equalizer,
@@ -4314,13 +4315,15 @@ impl SettingsTab {
         Self::Downloads,
         Self::Shortcuts,
         Self::Advanced,
+        Self::Updates,
         Self::About,
     ];
 
     /// Mobile has its own audio player and no desktop window or Discord IPC.
     pub(super) fn visible(self) -> bool {
-        !cfg!(any(target_os = "android", target_os = "ios"))
-            || !matches!(self, Self::Videos | Self::Mini | Self::Discord)
+        let mobile=cfg!(any(target_os = "android", target_os = "ios"));
+        if self==Self::Updates {mobile}
+        else {!mobile || !matches!(self, Self::Videos | Self::Mini | Self::Discord)}
     }
 
     /// The categories under their group's heading.
@@ -4341,7 +4344,7 @@ impl SettingsTab {
             ),
             (
                 tr!("settings-group-app"),
-                &[General, Downloads, Shortcuts, Advanced, About],
+                &[General, Downloads, Shortcuts, Advanced, Updates, About],
             ),
         ]
     }
@@ -4366,6 +4369,7 @@ impl SettingsTab {
             Self::Downloads => tr!("settings-downloads"),
             Self::Shortcuts => tr!("settings-keyboard-shortcuts"),
             Self::Advanced => tr!("settings-advanced"),
+            Self::Updates => tr!("mobile-update-title"),
             Self::About => tr!("settings-about"),
         }
     }
@@ -4390,6 +4394,7 @@ impl SettingsTab {
             Self::Downloads => Glyph(icon::DOWNLOAD),
             Self::Shortcuts => Path(tab_icons::KEYBOARD),
             Self::Advanced => Path(tab_icons::WRENCH),
+            Self::Updates => Glyph(icon::DOWNLOAD),
             Self::About => Path(tab_icons::INFO),
         }
     }
@@ -5092,6 +5097,10 @@ fn settings_tab(app: &mut App, ui: &mut Ui, tab: SettingsTab) {
             });
             // Last, as most apps keep it.
             settings_storage(app, ui);
+        }
+        SettingsTab::Updates => {
+            #[cfg(any(target_os="ios",target_os="android"))]
+            super::mobile_update_ui::settings(app,ui);
         }
         SettingsTab::About => {
             #[cfg(not(any(target_os = "android", target_os = "ios")))]

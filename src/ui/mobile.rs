@@ -432,6 +432,14 @@ pub(super) fn frost_popup_transformed(
 fn frost_panel_kind(
     app: &App, rect: Rect, radius: f32, popup: bool, marker_rect: Rect, opacity: f32,
 ) -> egui::Shape {
+    frost_panel_material(app,rect,radius,popup,marker_rect,opacity,None)
+}
+
+// Update prompt alone uses a lighter tint on the same actual backdrop slot.
+fn frost_panel_material(
+    app: &App, rect: Rect, radius: f32, popup: bool, marker_rect: Rect,
+    opacity: f32, tint_override: Option<f32>,
+) -> egui::Shape {
     let base = theme::over(surface(), theme::bg());
     let tone = theme::over(theme::with_alpha(accent(app), 0.18), base);
     let top = theme::over(Color32::from_white_alpha(if theme::light() { 22 } else { 38 }), tone);
@@ -471,9 +479,9 @@ fn frost_panel_kind(
         tone.r() as f32 / 255.0,
         tone.g() as f32 / 255.0,
         tone.b() as f32 / 255.0,
-        if popup {
+        tint_override.unwrap_or(if popup {
             if theme::light() { 0.75 } else { 0.69 }
-        } else if theme::light() { 0.64 } else { 0.52 },
+        } else if theme::light() { 0.64 } else { 0.52 }),
     ];
     eframe::egui_wgpu::BackdropFrost { radius:r, tint, fallback:mesh, opacity, vertical_fade: None, popup }.callback(marker_rect).into()
 }
@@ -1658,6 +1666,22 @@ fn glass_dialog_scrim<T>(
     app: &mut App, ctx: &egui::Context, id: egui::Id, width: f32, scrim: f32,
     body: impl FnOnce(&mut App, &mut Ui) -> T,
 ) -> (T, bool) {
+    glass_dialog_material(app,ctx,id,width,scrim,None,body)
+}
+
+/// V3 updater: real backdrop blur, no black scrim, gentle theme tint.
+pub(super) fn update_glass_dialog<T>(
+    app:&mut App, ctx:&egui::Context,id:egui::Id,width:f32,
+    body:impl FnOnce(&mut App,&mut Ui)->T,
+)->(T,bool) {
+    glass_dialog_material(app,ctx,id,width,0.0,
+        Some(if theme::light(){0.38}else{0.34}),body)
+}
+
+fn glass_dialog_material<T>(
+    app:&mut App,ctx:&egui::Context,id:egui::Id,width:f32,scrim:f32,
+    tint_override:Option<f32>, body:impl FnOnce(&mut App,&mut Ui)->T,
+)->(T,bool) {
     let screen = ctx.content_rect();
     let bottom = keyboard_top(ctx).unwrap_or(screen.bottom()).min(screen.bottom());
     let bounds = screen.with_max_y(bottom).shrink(12.0);
@@ -1667,7 +1691,7 @@ fn glass_dialog_scrim<T>(
         .backdrop_color(Color32::TRANSPARENT)
         .show(ctx, |ui| {
             // The dialog is keyboard-safe, but the scrim covers the full viewport.
-            ctx.layer_painter(ui.layer_id()).rect_filled(ctx.viewport_rect(), 0, theme::shade(scrim));
+            if scrim>0.0 { ctx.layer_painter(ui.layer_id()).rect_filled(ctx.viewport_rect(), 0, theme::shade(scrim)); }
             let bg = ui.painter().add(egui::Shape::Noop);
             let panel = egui::Frame::NONE.inner_margin(18).show(ui, |ui| {
                 ui.set_width(width.min((bounds.width() - 36.0).max(1.0)));
@@ -1678,8 +1702,16 @@ fn glass_dialog_scrim<T>(
             });
             let rect = panel.response.rect;
             if app.glass_on {
-                ui.painter().set(bg, frost_popup(app, rect, 26.0));
-                glass_edge(ui, rect, 26.0);
+                if let Some(tint) = tint_override {
+                    // One slot-2 marker: no separate update or button frosts.
+                    ui.painter().set(bg,frost_panel_material(app,rect,26.0,true,rect,1.0,Some(tint)));
+                    let mut edge=ui.new_child(egui::UiBuilder::new().max_rect(rect));
+                    edge.set_opacity(0.45);
+                    glass_edge(&edge,rect,26.0);
+                } else {
+                    ui.painter().set(bg, frost_popup(app, rect, 26.0));
+                    glass_edge(ui, rect, 26.0);
+                }
             } else {
                 ui.painter().set(bg, egui::Shape::rect_filled(rect, 26.0, surface()));
             }

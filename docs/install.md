@@ -9,6 +9,20 @@ configuration, signing credentials, provisioning profiles, private app data,
 or music files. Local listening works without an account; connected Google
 library functionality is not configured in these packages.
 
+## Updating from Vyn
+
+Vyn has a dedicated **Settings > App update** page. It shows the installed
+version, checks official GitHub release metadata, and displays release notes.
+A new-version prompt may appear when Vyn returns to the foreground online.
+Choose **Later** to dismiss that prompt or **Update** to continue.
+
+On Android, Vyn verifies the release APK's checksum, package, newer version
+and permanent release certificate before handing it to Android's installer.
+Tap **Install** when ready; grant the system's install-from-this-app
+permission if needed, then confirm in the installer. On iOS, Vyn opens its
+SideStore source (or the official release page if SideStore is unavailable).
+Vyn never installs an app or signs an IPA silently.
+
 ## Android (arm64)
 
 1. Download the signed `Vyn-Android-arm64-release.apk` on a compatible device

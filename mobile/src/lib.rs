@@ -134,6 +134,8 @@ mod turnstile;
 mod ui;
 #[path = "../../src/update.rs"]
 mod update;
+#[cfg(any(target_os="ios",target_os="android"))]
+mod mobile_update;
 #[path = "../../src/video.rs"]
 mod video;
 #[path = "../../src/webmusic.rs"]
@@ -156,6 +158,8 @@ mod tray;
 mod android_back;
 #[cfg(target_os = "android")]
 mod android_insets;
+#[cfg(target_os = "android")]
+mod android_update;
 #[cfg(target_os = "android")]
 mod android_media;
 #[cfg(any(target_os = "android", target_os = "ios"))]
@@ -434,6 +438,7 @@ impl eframe::App for MobileApp {
                 && ui.ctx().input(|i| i.viewport().occluded != Some(true));
             let update = self.network_status.poll(visible);
             self.inner.network_available(self.network_status.available());
+            self.inner.mobile_update_tick(ui.ctx(), visible, self.network_status.available());
             if let Some(notice) = update.notice {
                 self.inner.network_path_changed(
                     notice == network_path::Notice::Restored,

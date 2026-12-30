@@ -124,3 +124,23 @@ mobile-action-unavailable = Please try again later.
 
 mobile-offline-play-title = No Internet connection
 mobile-offline-play-body = Cannot play this song.
+
+mobile-update-title = App update
+mobile-update-installed = Installed version
+mobile-update-latest = Latest version
+mobile-update-checking = Checking for updates…
+mobile-update-current = You're up to date.
+mobile-update-no-release = No public release yet.
+mobile-update-no-asset = No verified installer for this device yet.
+mobile-update-available = Update available
+mobile-update-downloading = Downloading…
+mobile-update-verified = Verified update is ready.
+mobile-update-permission = Allow installation from this app in system settings, then tap Install again.
+mobile-update-installer = Continue in the system installer.
+mobile-update-failed = Couldn't check or prepare the update. Try again later.
+mobile-update-not-checked = Check for a new version.
+mobile-update-no-notes = No release notes.
+mobile-update-release-page = Release page
+mobile-update-install = Install
+mobile-update-action = Update
+mobile-update-later = Later
