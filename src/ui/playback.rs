@@ -1299,6 +1299,9 @@ impl App {
             art.as_deref().filter(|_| by_url),
             shown.duration,
         );
+        #[cfg(target_os = "android")]
+        m.set_android_artwork(&track.id,&track.thumbs);
+        #[cfg(not(target_os = "android"))]
         if !by_url && let Some(url) = art {
             self.fetch_media_cover(track.id.clone(), url);
         }

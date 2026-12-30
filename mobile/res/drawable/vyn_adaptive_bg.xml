@@ -1,0 +1,22 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="1024" android:viewportHeight="1024">
+    <!-- Full-bleed record texture. The launcher supplies the circle/squircle mask. -->
+    <path android:pathData="M0,0H1024V1024H0Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="280" android:centerY="180"
+                android:gradientRadius="920">
+                <item android:offset="0" android:color="#534877"/>
+                <item android:offset="0.54" android:color="#2E203F"/>
+                <item android:offset="1" android:color="#181526"/>
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M512,142 A370,370 0,1 1,512 882 A370,370 0,1 1,512 142 M512,205 A307,307 0,1 1,512 819 A307,307 0,1 1,512 205 M512,226 A286,286 0,1 1,512 798 A286,286 0,1 1,512 226 M512,249 A263,263 0,1 1,512 775 A263,263 0,1 1,512 249 M512,271 A241,241 0,1 1,512 753 A241,241 0,1 1,512 271"
+        android:fillColor="@android:color/transparent" android:strokeColor="#30B9A3FF"
+        android:strokeWidth="3"/>
+    <path android:pathData="M215,458 A302,302 0,0 1,445 217 M809,576 A302,302 0,0 1,578 807"
+        android:fillColor="@android:color/transparent" android:strokeColor="#40C2A3FF"
+        android:strokeWidth="6" android:strokeLineCap="round"/>
+</vector>

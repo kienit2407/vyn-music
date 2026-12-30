@@ -106,6 +106,8 @@ pub struct Media {
     reported: Option<f32>,
     /// The song the OS was last told about.
     track: Option<Track>,
+    #[cfg(target_os = "android")]
+    android_artwork: Option<(String,Vec<crate::model::Thumb>)>,
     /// Shuffle and repeat as the OS was last told them (only MPRIS shows them).
     shuffle: Option<bool>,
     repeat: Option<LoopStatus>,
@@ -136,6 +138,8 @@ impl Media {
             volume: None,
             reported: None,
             track: None,
+            #[cfg(target_os = "android")]
+            android_artwork: None,
             shuffle: None,
             repeat: None,
             #[cfg(windows)]
@@ -159,6 +163,10 @@ impl Media {
             return;
         }
         self.controls = self.attach();
+        #[cfg(target_os = "android")]
+        if let (Some(controls),Some((id,thumbs)))=(&mut self.controls,&self.android_artwork) {
+            controls.set_artwork_keys(id,thumbs);
+        }
         // Everything goes out again on the next sync.
         self.sent = None;
         self.reported = None;
@@ -219,11 +227,22 @@ impl Media {
         self.show();
     }
 
+    #[cfg(target_os = "android")]
+    pub fn set_android_artwork(&mut self,id:&str,thumbs:&[crate::model::Thumb]){
+        self.android_artwork=Some((id.to_owned(),thumbs.iter().take(8).cloned().collect()));
+        if let Some(controls)=&mut self.controls {
+            controls.set_artwork_keys(id,thumbs);
+            self.resend=true;
+        }
+    }
+
     /// A mobile listener dismissed playback: remove stale lock-screen controls.
     #[cfg(any(target_os = "ios", target_os = "android"))]
     pub fn clear_mobile_track(&mut self) {
         self.direct.set_open(false);
         self.track = None;
+        #[cfg(target_os = "android")]
+        {self.android_artwork=None;}
         self.sent = None;
         self.resend = false;
         self.playing = None;
@@ -282,6 +301,10 @@ impl Media {
         #[cfg(any(target_os = "ios", target_os = "android"))]
         if self.track.is_none() {
             return;
+        }
+        #[cfg(target_os = "android")]
+        if let Some(controls)=&mut self.controls {
+            self.resend|=controls.refresh_artwork(self.wake.clone());
         }
         let now = Instant::now();
         // MPRIS widgets count on from the last position by themselves, so a jump goes out

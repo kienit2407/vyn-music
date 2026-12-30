@@ -1,0 +1,25 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="1024" android:viewportHeight="1024">
+    <!-- Keep even the outer shadow inside the guaranteed 66dp adaptive safe circle. -->
+    <group android:pivotX="512" android:pivotY="512" android:scaleX="0.92" android:scaleY="0.92">
+    <path android:pathData="M317,329 L512,699 L707,329"
+        android:fillColor="@android:color/transparent" android:strokeColor="#99100D1B"
+        android:strokeWidth="126" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+    <path android:pathData="M317,321 L512,691 L707,321"
+        android:fillColor="@android:color/transparent" android:strokeWidth="112"
+        android:strokeLineCap="round" android:strokeLineJoin="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:type="linear" android:startX="270" android:startY="260"
+                android:endX="740" android:endY="760">
+                <item android:offset="0" android:color="#F6F1FF"/>
+                <item android:offset="0.48" android:color="#C4AAFF"/>
+                <item android:offset="1" android:color="#8958F3"/>
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M512,449 A28,28 0,1 1,512 505 A28,28 0,1 1,512 449"
+        android:fillColor="#140F22" android:strokeColor="#BB9CFF" android:strokeWidth="6"/>
+    </group>
+</vector>

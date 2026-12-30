@@ -5828,7 +5828,7 @@ fn settings_content(app: &mut App, ui: &mut Ui) {
     settings_section(ui, tr!("settings-hidden-artists"), None, None, |ui| {
         let artists = hidden.artist_list();
         if artists.is_empty() {
-            ui.label(tr!("settings-hidden-artists-none"));
+            settings_empty_label(ui, tr!("settings-hidden-artists-none"));
         }
         for (id, name) in artists {
             ui.push_id(id, |ui| setting_row(ui, name, None, |ui| {
@@ -5842,7 +5842,7 @@ fn settings_content(app: &mut App, ui: &mut Ui) {
         let mut songs: Vec<_> = hidden.songs.iter().collect();
         songs.sort_by_key(|&id| hidden.titles.get(id).unwrap_or(id));
         if songs.is_empty() {
-            ui.label(tr!("settings-hidden-songs-none"));
+            settings_empty_label(ui, tr!("settings-hidden-songs-none"));
         }
         for id in songs {
             ui.push_id(id, |ui| setting_row(ui, hidden.titles.get(id).unwrap_or(id), None, |ui| {
@@ -10274,6 +10274,14 @@ pub(super) fn settings_section(
     }
 }
 
+/// Like a row, an empty-state label must participate in the search's match
+/// counter before allocating or painting inside its temporary section UI.
+fn settings_empty_label(ui: &mut Ui, text: &str) {
+    if filter_show(ui, text) {
+        ui.label(text);
+    }
+}
+
 /// A settings row: title and description on the left, the control on the right. A search
 /// that doesn't find it leaves it out.
 pub(super) fn setting_row(
@@ -10952,6 +10960,34 @@ mod settings_search_tests {
             height > 60.0,
             "the heading and the row need room, got {height}"
         );
+    }
+
+    #[test]
+    fn empty_hidden_labels_only_take_room_for_matching_queries() {
+        let ctx = egui::Context::default();
+        for (query, matches) in [("update", 0), ("hidden", 2), ("hidden songs", 1)] {
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(744.0, 1133.0))),
+                ..Default::default()
+            };
+            let _ = ctx.run_ui(raw, |ui| {
+                FILTER.set(SettingsFilter { words: words(query), ..Default::default() });
+                let top = ui.cursor().top();
+                settings_section(ui, "Hidden artists", None, None, |ui| {
+                    settings_empty_label(ui, "No hidden artists");
+                });
+                settings_section(ui, "Hidden songs", None, None, |ui| {
+                    settings_empty_label(ui, "No hidden songs");
+                });
+                assert_eq!(FILTER.with_borrow(|f| f.total), matches);
+                if matches == 0 {
+                    assert_eq!(ui.cursor().top(), top);
+                } else {
+                    assert!(ui.cursor().top() > top);
+                }
+                FILTER.take();
+            });
+        }
     }
 
     #[test]

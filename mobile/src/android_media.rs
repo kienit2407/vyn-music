@@ -1,18 +1,49 @@
 //! Android's media session forwards the same events as the other OS players.
-use jni::objects::JValue;
+use jni::objects::{JObject,JValue};
 use souvlaki::{
     MediaControlEvent as Event, MediaMetadata, MediaPlayback, MediaPosition, PlatformConfig,
 };
-use std::sync::Mutex;
+use std::sync::{Arc,Mutex};
+use std::sync::atomic::{AtomicBool,AtomicI64,Ordering};
+use std::sync::mpsc::{self,Receiver,TryRecvError};
+use std::time::{Duration,Instant};
 
 type Handler = Box<dyn Fn(Event) -> bool + Send>;
 static HANDLER: Mutex<Option<Handler>> = Mutex::new(None);
+// Monotonic across disable/re-enable of the media controls in this process.
+static ART_REVISION: AtomicI64=AtomicI64::new(1);
+fn next_art_revision()->i64 {ART_REVISION.fetch_add(1,Ordering::Relaxed)}
+static LOCAL_COVER_BUSY:AtomicBool=AtomicBool::new(false);
+struct LocalCoverGuard;
+impl Drop for LocalCoverGuard {
+    fn drop(&mut self){LOCAL_COVER_BUSY.store(false,Ordering::Release);}
+}
+type LocalCoverResult=(String,i64,Option<Arc<[u8]>>);
+fn same_art_request(current:&str,revision:i64,id:&str,asked:i64)->bool {
+    current==id && revision==asked
+}
+#[cfg(test)]
+#[test]
+fn local_cover_race_and_clear(){
+    assert!(same_art_request("a",1,"a",1));
+    assert!(!same_art_request("b",2,"a",1));
+    assert!(!same_art_request("a",3,"a",1));
+    assert!(!same_art_request("",4,"a",1));
+}
 
 #[derive(Default)]
 pub struct MediaControls {
     title: String,
     artist: String,
     duration: i64,
+    art_track: String,
+    art_keys: Vec<String>,
+    art: Option<Arc<[u8]>>,
+    art_revision: i64,
+    sent_revision: Option<i64>,
+    last_disk_probe: Option<Instant>,
+    local_attempted: bool,
+    local_cover: Option<Receiver<LocalCoverResult>>,
 }
 
 impl MediaControls {
@@ -40,6 +71,80 @@ impl MediaControls {
         Ok(())
     }
 
+    pub fn set_artwork_keys(&mut self, id:&str, thumbs:&[crate::model::Thumb]) {
+        if self.art_track!=id {
+            self.art_track=id.to_owned();
+            self.art_keys.clear();
+            self.art=None;
+            self.art_revision=next_art_revision();
+            self.last_disk_probe=None;
+            self.local_attempted=false;
+            // Keep the one old job until it completes; exact request fence below.
+        }
+        // Existing local tagged art or precisely identified public thumbnail
+        // keys already fetched by the UI. No URI is opened or requested here.
+        let local=format!("{}{}",crate::images::FILE_COVER,id);
+        if self.art_keys.is_empty(){self.art_keys.push(local);}
+        for thumb in thumbs.iter().take(8) {
+            let Ok(url)=url::Url::parse(&thumb.url) else {continue;};
+            if url.scheme()!="https" || !url.username().is_empty() || url.password().is_some()
+                || !url.host_str().is_some_and(|h|h=="i.ytimg.com"||h=="ytimg.com"
+                    ||h.ends_with(".ytimg.com")||h=="googleusercontent.com"
+                    ||h.ends_with(".googleusercontent.com")||h=="ggpht.com"||h.ends_with(".ggpht.com"))
+            {continue;}
+            for key in std::iter::once(thumb.url.clone())
+                .chain([180,240,360,544,720,960,1200,120,60].into_iter().map(|px|crate::model::sized(&thumb.url,px))) {
+                if self.art_keys.len()<81 && !self.art_keys.contains(&key){self.art_keys.push(key);}
+            }
+        }
+    }
+
+    pub fn refresh_artwork(&mut self,wake:Arc<dyn Fn()+Send+Sync>)->bool {
+        let local_result=self.local_cover.as_ref().map(Receiver::try_recv);
+        match local_result {
+            Some(Ok((id,asked,art)))=>{
+                self.local_cover=None;
+                if self.art.is_none() && same_art_request(&self.art_track,self.art_revision,&id,asked)
+                    && let Some(art)=art {
+                    self.art=Some(art);
+                    self.art_revision=next_art_revision();
+                    return true;
+                }
+            }
+            Some(Err(TryRecvError::Disconnected))=>self.local_cover=None,
+            _=>{}
+        }
+        if self.art.is_some()||self.art_keys.is_empty(){return false;}
+        let disk=self.last_disk_probe.is_none_or(|at|at.elapsed()>=Duration::from_millis(500));
+        if disk {self.last_disk_probe=Some(Instant::now());}
+        if let Some(art)=crate::images::android_cached_art(&self.art_keys,disk) {
+            self.art=Some(art);
+            self.art_revision=next_art_revision();
+            return true;
+        }
+        // The uploaded GPU texture may have discarded the original local bytes.
+        // One process-wide worker reads only the current authorized import.
+        if !self.local_attempted && self.local_cover.is_none()
+            && self.art_track.starts_with(crate::downloads::local_import::PREFIX)
+            && LOCAL_COVER_BUSY.compare_exchange(false,true,Ordering::AcqRel,Ordering::Relaxed).is_ok()
+        {
+            self.local_attempted=true;
+            let id=self.art_track.clone();
+            let asked=self.art_revision;
+            let (tx,rx)=mpsc::sync_channel(1);
+            let result=std::thread::Builder::new().name("vyn-local-cover".into()).spawn(move||{
+                let guard=LocalCoverGuard;
+                let art=crate::downloads::android_imported_cover(&id).map(Arc::<[u8]>::from);
+                drop(guard);
+                let _=tx.send((id,asked,art));
+                wake();
+            });
+            if result.is_ok(){self.local_cover=Some(rx);}
+            else{LOCAL_COVER_BUSY.store(false,Ordering::Release);}
+        }
+        false
+    }
+
     pub fn set_playback(&mut self, playback: MediaPlayback) -> jni::errors::Result<()> {
         let (state, at) = match playback {
             MediaPlayback::Playing { progress } => (1, progress),
@@ -50,22 +155,39 @@ impl MediaControls {
         let result = crate::android_insets::with_activity(|env, activity| {
             let title = env.new_string(&self.title)?;
             let artist = env.new_string(&self.artist)?;
+            // Direct JNI byte array, not an Intent/Binder payload. Only hand
+            // bytes across when the artwork revision actually changes.
+            let art = if self.sent_revision!=Some(self.art_revision) {
+                if let Some(bytes)=&self.art {JObject::from(env.byte_array_from_slice(bytes)?)}
+                else {JObject::null()}
+            } else {JObject::null()};
             env.call_method(
                 activity,
                 "playback",
-                "(Ljava/lang/String;Ljava/lang/String;JJI)V",
+                "(Ljava/lang/String;Ljava/lang/String;JJIJ[B)V",
                 &[
                     JValue::Object(&title),
                     JValue::Object(&artist),
                     JValue::Long(self.duration),
                     JValue::Long(position),
                     JValue::Int(state),
+                    JValue::Long(self.art_revision),
+                    JValue::Object(&art),
                 ],
             )?;
             Ok(())
         });
         if let Err(e) = &result {
             log::warn!("media session unavailable: {e}");
+        } else if state<0 {
+            self.sent_revision=None;
+            self.art_track.clear();
+            self.art_keys.clear();
+            self.local_attempted=false;
+            self.art=None;
+            self.art_revision=next_art_revision();
+        } else {
+            self.sent_revision=Some(self.art_revision);
         }
         result
     }

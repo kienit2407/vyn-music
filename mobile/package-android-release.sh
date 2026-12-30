@@ -38,10 +38,26 @@ python3 "$mobile/icon-assets.py" android "$stage/res"
 python3 - "$mobile/AndroidManifest.xml" "$stage/AndroidManifest.xml" <<'PY'
 from pathlib import Path
 import sys
+import xml.etree.ElementTree as ET
 source = Path(sys.argv[1]).read_text()
 old = 'android:debuggable="true"'
 if source.count(old) != 1:
     raise SystemExit("Unexpected manifest debug flag; refusing release")
+# The launch target must remain stable while user-selected aliases change.
+# NativeActivity must have its own library name, not default to libmain.
+ns = "{http://schemas.android.com/apk/res/android}"
+app = ET.fromstring(source).find("application")
+target = next((a for a in app.findall("activity") if a.get(ns+"name")==".PlayerActivity"), None)
+launcher = next((a for a in app.findall("activity") if a.get(ns+"name")==".LauncherActivity"), None)
+aliases = app.findall("activity-alias")
+if target is None or not any(node.get(ns+"name")=="android.app.lib_name" and node.get(ns+"value")=="ytm_mobile" for node in target.findall("meta-data")):
+    raise SystemExit("Missing stable NativeActivity library name in manifest")
+if target.get(ns+"launchMode") != "singleTask" or target.get(ns+"taskAffinity") != "dev.ytmrs.mobile.player" or launcher is None or launcher.get(ns+"exported") != "false" or launcher.get(ns+"taskAffinity") != "" or not aliases:
+    raise SystemExit("Missing stable singleTask player / private launcher trampoline")
+for alias in aliases:
+    if alias.get(ns+"targetActivity") != ".LauncherActivity":
+        raise SystemExit("Launcher alias must target trampoline: "+str(alias.get(ns+"name")))
+print("Stable NativeActivity and launcher trampoline verified for "+str(len(aliases))+" aliases")
 Path(sys.argv[2]).write_text(source.replace(old, 'android:debuggable="false"'))
 PY
 "$bt/aapt2" compile --dir "$stage/res" -o "$stage/res.zip"

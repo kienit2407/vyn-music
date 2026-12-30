@@ -1044,6 +1044,42 @@ fn file_of(id: &str) -> Option<PathBuf> {
 
 /// The cover tagged in `id`'s downloaded file (see `file_of`), for the background's
 /// colours when the art can't be fetched, as offline. Reads the file: disk work.
+#[cfg(any(test,target_os="android"))]
+fn valid_import_art_id(id:&str)->bool {
+    id.strip_prefix("device-audio-").is_some_and(|hash|
+        hash.len()==64 && hash.bytes().all(|b|b.is_ascii_digit()||(b'a'..=b'f').contains(&b)))
+}
+
+#[cfg(target_os="android")]
+pub(crate) fn android_imported_cover(id:&str)->Option<Vec<u8>> {
+    if !valid_import_art_id(id){return None;}
+    let (path,root)={
+        let st=STATE.read().ok()?;
+        (st.index.get(id)?.path.clone(),st.file.parent()?.to_owned())
+    };
+    let root=root.canonicalize().ok()?;
+    let folder=root.join("Downloads/Imported");
+    if folder.canonicalize().ok()?!=folder{return None;}
+    let info=std::fs::symlink_metadata(&path).ok()?;
+    if !info.is_file()||info.file_type().is_symlink()||info.len()==0
+        ||info.len()>local_import::MAX_BYTES{return None;}
+    let path=path.canonicalize().ok()?;
+    if path.parent()!=Some(folder.as_path()){return None;}
+    // Only the embedded picture in an existing, user-selected import.
+    local_import::cover_with_limit(&path,2*1024*1024).filter(|b|!b.is_empty())
+}
+
+#[cfg(test)]
+#[test]
+fn media_import_art_id_is_exact() {
+    let hash="a0".repeat(32);
+    assert!(valid_import_art_id(&format!("device-audio-{hash}")));
+    for bad in ["device-audio-../track.mp3","remote-track","device-audio-", "device-audio-123"] {
+        assert!(!valid_import_art_id(bad));
+    }
+    assert!(!valid_import_art_id(&format!("device-audio-{}","A".repeat(64))));
+}
+
 pub fn cover(id: &str) -> Option<Vec<u8>> {
     let path = file_of(id)?;
     #[cfg(any(target_os = "android", target_os = "ios"))]

@@ -3646,7 +3646,13 @@ fn cover_column(
         .filter(|_| app.fullscreen)
         .or(np.title_card);
     let pad = title_card.map_or(0.0, |c| c.pad);
-    let w = (if phone_label { col.width() } else { side })
+    // The unadorned mobile title already centers independently of the cover.
+    // Give its artist the same alignment and use the actual safe pane width
+    // rather than the disc diameter (particularly narrow on iPad landscape).
+    let mobile_caption = cfg!(any(target_os = "ios", target_os = "android"))
+        && !app.fullscreen && title_card.is_none();
+    let centered_caption = phone_label || mobile_caption;
+    let w = (if centered_caption { col.width() } else { side })
         .min(col.width())
         .min(np.title_max_px.unwrap_or(f32::INFINITY))
         - pad * 2.0;
@@ -3749,7 +3755,7 @@ fn cover_column(
         // Laid out in the block's alignment.
         let at = |text: &str, font: egui::FontId, ui: &Ui| {
             let g = widgets::galley(ui, text, font, Color32::WHITE, w);
-            if phone_label {
+            if centered_caption {
                 return col.center().x - g.size().x / 2.0;
             }
             match np.title_align {
@@ -3765,7 +3771,7 @@ fn cover_column(
         let (title_color, artist_color) = if !app.fullscreen {
             let labels = super::mobile::track_visual::blend(ui, "full-caption", &track.id,
                 Some((&track.title, &line)), false);
-            let caption_align = if phone_label { egui::Align::Center } else {
+            let caption_align = if centered_caption { egui::Align::Center } else {
                 match np.title_align {
                     crate::preset::Align::Left => egui::Align::Min,
                     crate::preset::Align::Center => egui::Align::Center,
@@ -3788,11 +3794,7 @@ fn cover_column(
                 labels.label(ui, false, &line, artist_slot, caption_align, artist_font.clone(), artist_color),
             )
         } else { (title_color, artist_color) };
-        #[cfg(any(target_os = "ios", target_os = "android"))]
-        let mobile_title = !app.fullscreen && title_card.is_none();
-        #[cfg(not(any(target_os = "ios", target_os = "android")))]
-        let mobile_title = false;
-        if mobile_title {
+        if mobile_caption {
             #[cfg(any(target_os = "ios", target_os = "android"))]
             {
                 // Keep 10 pt of breathing room at each side of the expanded title.

@@ -51,6 +51,43 @@ fn is_http(uri: &str) -> bool {
 /// A downloaded song's cover, read from its file: this and the song's id.
 pub const FILE_COVER: &str = "song-cover://";
 
+#[cfg(target_os = "android")]
+type MediaImageCache = (std::sync::Weak<Mutex<HashMap<String, Entry>>>, std::path::PathBuf);
+#[cfg(target_os = "android")]
+static ANDROID_MEDIA_IMAGES: Mutex<Option<MediaImageCache>> = Mutex::new(None);
+#[cfg(target_os = "android")]
+const MEDIA_ART_MAX: usize = 2 * 1024 * 1024;
+
+// A read-only view of the existing image cache. Never call BytesLoader::load:
+// a vanished thumbnail must not cause another request just for SystemUI.
+#[cfg(target_os = "android")]
+pub(crate) fn android_cached_art(keys: &[String], disk: bool) -> Option<Arc<[u8]>> {
+    let (cache, dir) = ANDROID_MEDIA_IMAGES.lock().ok()?.clone()?;
+    if let Some(cache) = cache.upgrade() {
+        let entries = cache.lock().ok()?;
+        for key in keys {
+            if let Some(Entry::Ready(bytes,_)) = entries.get(key)
+                && !bytes.is_empty() && bytes.len() <= MEDIA_ART_MAX
+            { return Some(bytes.clone()); }
+        }
+    }
+    if disk {
+        for key in keys.iter().filter(|k| is_http(k)) {
+            let path = disk_path(&dir,key);
+            let Ok(info) = std::fs::symlink_metadata(&path) else {continue;};
+            if !info.is_file() || info.file_type().is_symlink()
+                || info.len()==0 || info.len()>MEDIA_ART_MAX as u64 {continue;}
+            use std::io::Read;
+            let Ok(file)=std::fs::File::open(&path) else {continue;};
+            let mut bytes=Vec::new();
+            if file.take(MEDIA_ART_MAX as u64+1).read_to_end(&mut bytes).is_ok()
+                && !bytes.is_empty() && bytes.len()<=MEDIA_ART_MAX
+            {return Some(Arc::from(bytes));}
+        }
+    }
+    None
+}
+
 pub struct HttpImages {
     backend: Backend,
     cache: Arc<Mutex<HashMap<String, Entry>>>,
@@ -64,9 +101,14 @@ impl HttpImages {
         let dir = backend.data_dir().join("thumbs");
         let _ = std::fs::create_dir_all(&dir);
         trim(&dir);
+        let cache = Arc::new(Mutex::new(HashMap::new()));
+        #[cfg(target_os = "android")]
+        if let Ok(mut slot)=ANDROID_MEDIA_IMAGES.lock() {
+            *slot=Some((Arc::downgrade(&cache),dir.clone()));
+        }
         Self {
             backend,
-            cache: Default::default(),
+            cache,
             dir,
             turns: Arc::new(tokio::sync::Semaphore::new(MAX_DOWNLOADS)),
         }

@@ -37,11 +37,31 @@ if mode == "android":
     values = destination / "values"
     values.mkdir(parents=True, exist_ok=True)
     backgrounds = dict(zip(RETRO_IDS, ["#301D24", "#342E25", "#6F4931"]))
+    # The legacy desktop icons used to be wrapped inside the launcher mask.
+    # Match each existing art's outer colour; a bounded inset keeps larger
+    # glyphs inside the adaptive icon's central safe zone on all mask shapes.
+    legacy_backgrounds = {
+        "classic": ("#FF0000", 0), "official": ("#FF0000", 0),
+        "smilering": ("#FF0000", 6), "gear": ("#161618", 16),
+        "wave": ("#111113", 0), "vinyl": ("#1C1C20", 14),
+        "lyrics": ("#121214", 0), "duet": ("#141416", 14),
+        "kawarp": ("#B3123F", 0), "fluent": ("#151418", 2),
+    }
+    backgrounds.update({id: color for id, (color, _) in legacy_backgrounds.items()})
     (values / "vyn_retro_icon_colors.xml").write_text(
         "<resources>" + "".join(
             f'<color name="ic_{id}_bg">{color}</color>' for id, color in backgrounds.items()
         ) + "</resources>")
-    shutil.copyfile(primary, dst / "ic_launcher.png")
+    def adaptive_icon(name, background, foreground):
+        (adaptive / f"{name}.xml").write_text(
+            '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">'
+            f'<background android:drawable="{background}"/>'
+            f'<foreground android:drawable="{foreground}"/>'
+            '</adaptive-icon>')
+    drawable = destination / "drawable"
+    drawable.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(primary, dst / "ic_launcher.png") # fallback; iOS art unchanged
+    adaptive_icon("ic_launcher", "@drawable/vyn_adaptive_bg", "@drawable/vyn_adaptive_fg")
     for id in IDS:
         if id in RETRO_IDS:
             shutil.copyfile(MOBILE / f"assets/{id}.png", dst / f"ic_{id}.png")
@@ -53,7 +73,20 @@ if mode == "android":
                 '</adaptive-icon>')
         else:
             source = ROOT / "assets/icon" / ("icon.ico" if id == "classic" else f"variants/{id}.ico")
-            (dst / f"ic_{id}.png").write_bytes(extract_png(source))
+            image = extract_png(source)
+            (dst / f"ic_{id}.png").write_bytes(image)
+            if id == "classic":
+                adaptive_icon(f"ic_{id}", f"@color/ic_{id}_bg", "@drawable/classic_adaptive_fg")
+            else:
+                (foregrounds / f"ic_{id}_art.png").write_bytes(image)
+                inset = legacy_backgrounds[id][1]
+                foreground = f"@drawable/ic_{id}_art"
+                if inset:
+                    (drawable / f"ic_{id}_adaptive_fg.xml").write_text(
+                        '<inset xmlns:android="http://schemas.android.com/apk/res/android" '
+                        f'android:inset="{inset}dp" android:drawable="{foreground}"/>')
+                    foreground = f"@drawable/ic_{id}_adaptive_fg"
+                adaptive_icon(f"ic_{id}", f"@color/ic_{id}_bg", foreground)
 elif mode == "ios":
     # Prefer Apple's compiled icon catalog for alternate Home Screen icons.
     # Use actool's own plist output so the OS lookup names match the catalog.

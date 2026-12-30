@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="256" android:viewportHeight="256">
+    <!-- Preserve the classic white smile; the background now fills the launcher mask. -->
+    <path android:pathData="M94,82 A15,15 0,1 1,94 112 A15,15 0,1 1,94 82 M162,82 A15,15 0,1 1,162 112 A15,15 0,1 1,162 82"
+        android:fillColor="#FFFFFF"/>
+    <path android:pathData="M85,143 Q128,199 171,143"
+        android:fillColor="@android:color/transparent" android:strokeColor="#FFFFFF"
+        android:strokeWidth="20" android:strokeLineCap="round"/>
+</vector>

@@ -289,6 +289,22 @@ impl App {
             if !done && !closed { self.dialog=Some(dialog); }
             return;
         }
+        // Catalog descriptions use the same translucent, keyboard-safe detail
+        // surface as Song Info. Keep their selectable text and attribution, but
+        // avoid nested scroll areas (the detail surface owns the scroll body).
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        if let Dialog::Description { title, text } = &dialog {
+            let (done, closed) = super::mobile::detail_glass_dialog(
+                self, ctx, egui::Id::unique(("mobile-description-detail", title.as_str())),
+                title, 380.0, true, |_, ui| {
+                    description_body(ui, text);
+                    ui.add_space(16.0);
+                    detail_done_button(ui)
+                },
+            );
+            if !done && !closed { self.dialog = Some(dialog); }
+            return;
+        }
         let accent = self.accent_color();
         // The lyrics search is a fixed-size window rather than a modal: its body changes
         // height as results arrive, and a modal sized from its content once clips whatever
@@ -1752,7 +1768,36 @@ fn song_info_dialog(ui: &mut Ui, track: &Track, credits: &SongCredits, quality: 
         }
     }
     ui.add_space(24.0);
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    return detail_done_button(ui);
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
     done_button(ui)
+}
+
+/// Compact footer in a mobile detail scroll body. `with_layout` alone would
+/// center the pill in the entire remaining vertical viewport and make a short
+/// body look much taller than its contents. Retain the full 48pt touch target.
+#[cfg(any(target_os = "ios", target_os = "android"))]
+fn detail_done_button(ui: &mut Ui) -> bool {
+    ui.allocate_ui_with_layout(
+        egui::vec2(ui.available_width().max(1.0), 48.0),
+        egui::Layout::right_to_left(egui::Align::Center),
+        |ui| widgets::pill(ui, crate::tr!("ui-done"), None, true).clicked(),
+    ).inner
+}
+
+fn description_body(ui: &mut Ui, text: &str) {
+    let (body, credit) = widgets::split_credit(text);
+    ui.add(
+        egui::Label::new(
+            egui::RichText::new(body)
+                .font(theme::regular(14.0))
+                .color(theme::text_dim()),
+        )
+        .wrap()
+        .selectable(true),
+    );
+    widgets::credit_line(ui, &credit);
 }
 
 /// A description in full, selectable so it can be copied, scrolling when it's long.
@@ -1761,19 +1806,7 @@ fn description_dialog(ui: &mut Ui, text: &str) -> bool {
     egui::ScrollArea::vertical()
         .max_height(tall)
         .auto_shrink([false, true])
-        .show(ui, |ui| {
-            let (body, credit) = widgets::split_credit(text);
-            ui.add(
-                egui::Label::new(
-                    egui::RichText::new(body)
-                        .font(theme::regular(14.0))
-                        .color(theme::text_dim()),
-                )
-                .wrap()
-                .selectable(true),
-            );
-            widgets::credit_line(ui, &credit);
-        });
+        .show(ui, |ui| description_body(ui, text));
     ui.add_space(22.0);
     done_button(ui)
 }

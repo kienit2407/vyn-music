@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="dev.ytmrs.mobile"
-    android:versionCode="10000"
-    android:versionName="1.0.0">
+    android:versionCode="10001"
+    android:versionName="1.0.1">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -37,6 +37,7 @@
             android:enableOnBackInvokedCallback="true"
             android:exported="true"
             android:launchMode="singleTask"
+            android:taskAffinity="dev.ytmrs.mobile.player"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density|uiMode|layoutDirection|fontScale"
             android:theme="@style/PlayerTheme">
             <meta-data android:name="android.app.lib_name" android:value="ytm_mobile" />
@@ -50,98 +51,102 @@
                 <data android:scheme="vyn" android:host="library" />
             </intent-filter>
         </activity>
-        <activity-alias android:name=".Launcher_vyn" android:targetActivity=".PlayerActivity"
+        <!-- Launcher aliases must never recreate the process-global NativeActivity. -->
+        <activity android:name=".LauncherActivity" android:exported="false"
+            android:noHistory="true" android:excludeFromRecents="true" android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
+        <activity-alias android:name=".Launcher_vyn" android:targetActivity=".LauncherActivity"
             android:enabled="true" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".Launcher_classic" android:targetActivity=".PlayerActivity"
+        <activity-alias android:name=".Launcher_classic" android:targetActivity=".LauncherActivity"
             android:enabled="false" android:exported="true" android:icon="@mipmap/ic_classic">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".Launcher_official" android:targetActivity=".PlayerActivity"
+        <activity-alias android:name=".Launcher_official" android:targetActivity=".LauncherActivity"
             android:enabled="false" android:exported="true" android:icon="@mipmap/ic_official">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".Launcher_smilering" android:targetActivity=".PlayerActivity"
+        <activity-alias android:name=".Launcher_smilering" android:targetActivity=".LauncherActivity"
             android:enabled="false" android:exported="true" android:icon="@mipmap/ic_smilering">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".Launcher_gear" android:targetActivity=".PlayerActivity"
+        <activity-alias android:name=".Launcher_gear" android:targetActivity=".LauncherActivity"
             android:enabled="false" android:exported="true" android:icon="@mipmap/ic_gear">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".Launcher_wave" android:targetActivity=".PlayerActivity"
+        <activity-alias android:name=".Launcher_wave" android:targetActivity=".LauncherActivity"
             android:enabled="false" android:exported="true" android:icon="@mipmap/ic_wave">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".Launcher_vinyl" android:targetActivity=".PlayerActivity"
+        <activity-alias android:name=".Launcher_vinyl" android:targetActivity=".LauncherActivity"
             android:enabled="false" android:exported="true" android:icon="@mipmap/ic_vinyl">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".Launcher_lyrics" android:targetActivity=".PlayerActivity"
+        <activity-alias android:name=".Launcher_lyrics" android:targetActivity=".LauncherActivity"
             android:enabled="false" android:exported="true" android:icon="@mipmap/ic_lyrics">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".Launcher_duet" android:targetActivity=".PlayerActivity"
+        <activity-alias android:name=".Launcher_duet" android:targetActivity=".LauncherActivity"
             android:enabled="false" android:exported="true" android:icon="@mipmap/ic_duet">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".Launcher_kawarp" android:targetActivity=".PlayerActivity"
+        <activity-alias android:name=".Launcher_kawarp" android:targetActivity=".LauncherActivity"
             android:enabled="false" android:exported="true" android:icon="@mipmap/ic_kawarp">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".Launcher_fluent" android:targetActivity=".PlayerActivity"
+        <activity-alias android:name=".Launcher_fluent" android:targetActivity=".LauncherActivity"
             android:enabled="false" android:exported="true" android:icon="@mipmap/ic_fluent">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".Launcher_retro_disc" android:targetActivity=".PlayerActivity"
+        <activity-alias android:name=".Launcher_retro_disc" android:targetActivity=".LauncherActivity"
             android:enabled="false" android:exported="true" android:icon="@mipmap/ic_retro_disc">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".Launcher_retro_tape" android:targetActivity=".PlayerActivity"
+        <activity-alias android:name=".Launcher_retro_tape" android:targetActivity=".LauncherActivity"
             android:enabled="false" android:exported="true" android:icon="@mipmap/ic_retro_tape">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".Launcher_retro_meter" android:targetActivity=".PlayerActivity"
+        <activity-alias android:name=".Launcher_retro_meter" android:targetActivity=".LauncherActivity"
             android:enabled="false" android:exported="true" android:icon="@mipmap/ic_retro_meter">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

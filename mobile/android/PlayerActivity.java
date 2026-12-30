@@ -350,14 +350,20 @@ public final class PlayerActivity extends NativeActivity {
                 .addCategory(Intent.CATEGORY_BROWSABLE));
     }
 
-    public void playback(String title, String artist, long duration, long position, int state) {
+    public void playback(String title, String artist, long duration, long position, int state,
+                         long artworkRevision, byte[] artwork) {
         Intent update = new Intent(this, PlaybackService.class);
         if (state < 0) {
+            PlaybackService.clearArtwork();
             stopService(update);
             return;
         }
+        // Only a revision travels through Binder. The bounded compressed
+        // thumbnail remains process-local and is never fetched by Java.
+        PlaybackService.cacheArtwork(artworkRevision, artwork);
         update.putExtra("title", title).putExtra("artist", artist).putExtra("duration", duration)
-              .putExtra("position", position).putExtra("playing", state == 1);
+              .putExtra("position", position).putExtra("playing", state == 1)
+              .putExtra("artworkRevision", artworkRevision);
         if (state == 1) startForegroundService(update);
         else if (PlaybackService.running) startService(update);
     }

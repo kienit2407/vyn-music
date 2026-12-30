@@ -156,6 +156,10 @@ pub(crate) fn metadata(source: &Path) -> Result<(&'static str, Track, u64)> {
 }
 
 pub(super) fn cover(path: &Path) -> Option<Vec<u8>> {
+    cover_with_limit(path,8*1024*1024)
+}
+
+pub(super) fn cover_with_limit(path:&Path,max:usize)->Option<Vec<u8>> {
     let tagged = lofty::probe::Probe::open(path)
         .ok()?
         .options(ParseOptions::new().read_properties(false))
@@ -167,5 +171,5 @@ pub(super) fn cover(path: &Path) -> Option<Vec<u8>> {
         .iter()
         .find(|pic| pic.pic_type() == lofty::picture::PictureType::CoverFront)
         .or_else(|| tag.pictures().first())?;
-    (image.data().len() <= 8 * 1024 * 1024).then(|| image.data().to_vec())
+    (image.data().len() <= max).then(|| image.data().to_vec())
 }

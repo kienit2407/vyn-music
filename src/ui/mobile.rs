@@ -1413,6 +1413,13 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, now: f64) {
     // Measure the real header first so result scrolling and suggestion anchor
     // both use the actual text/zoom geometry, including longer translations.
     let area_id = id.with("search-header");
+    // Android fullscreen can have no visible top system inset. Keep the
+    // pinned Search field at least 18pt from the viewport edge, without
+    // adding to a real cutout/status-bar inset. Other headers are unchanged.
+    #[cfg(target_os = "android")]
+    let search_top_margin = android_search_top_margin(safe.top() - ctx.viewport_rect().top());
+    #[cfg(not(target_os = "android"))]
+    let search_top_margin: i8 = 6;
     let head = if search_page && !search_covered {
         ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, area_id));
         egui::Area::new(area_id)
@@ -1424,13 +1431,14 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, now: f64) {
             .show(&ctx, |ui| {
                 ui.set_width(screen.width());
                 egui::Frame::NONE
-                    .inner_margin(egui::Margin { left: PAD as i8, right: PAD as i8, top: 6, bottom: 0 })
+                    .inner_margin(egui::Margin { left: PAD as i8, right: PAD as i8, top: search_top_margin, bottom: 0 })
                     .show(ui, |ui| search_header(app, ui, &mut state, now));
             }).response.rect
     } else if search_page {
         // The old measured height prevents changes in list geometry when
         // returning from the player; no second interactive Area is painted.
-        let height = ctx.memory(|m| m.area_rect(area_id)).map_or(58.0, |r| r.height());
+        let height = ctx.memory(|m| m.area_rect(area_id))
+            .map_or(52.0 + f32::from(search_top_margin), |r| r.height());
         Rect::from_min_size(chrome.min, vec2(chrome.width(), height))
     } else {
         Rect::from_min_size(
@@ -3814,6 +3822,19 @@ fn search_action(ui: &mut Ui, glyph: char, label: &str, enabled: bool, opacity: 
         widgets::focus_ring(ui, &response, rect.shrink(5.0), 20.0);
     }
     response
+}
+
+#[cfg(any(target_os = "android", test))]
+fn android_search_top_margin(safe_top_inset: f32) -> i8 {
+    (18.0 - safe_top_inset.max(0.0)).clamp(6.0, 18.0).ceil() as i8
+}
+
+#[test]
+fn search_top_margin_respects_android_visible_system_insets() {
+    for (inset, margin) in [(0.0, 18), (5.0, 13), (5.5, 13), (12.0, 6), (24.0, 6), (60.0, 6)] {
+        assert_eq!(android_search_top_margin(inset), margin);
+        assert!(inset + f32::from(margin) >= 18.0);
+    }
 }
 
 // Reserve the touch button and a stable gap before laying out the text field.
