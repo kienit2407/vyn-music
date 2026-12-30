@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build a public, non-debuggable, optimized and unsigned ARM64 APK from the
+# Build a public, non-debuggable, optimized and unsigned ARMv7 APK from the
 # checked-out repository. Signing is deliberately separate. No device actions.
 set -Eeuo pipefail
 trap 'rc=$?; printf "Android unsigned packaging failed at line %s (exit %s).\n" "$LINENO" "$rc" >&2' ERR
@@ -19,20 +19,20 @@ esac
 tc="$ndk/toolchains/llvm/prebuilt/$host"
 bt="$sdk/build-tools/36.0.0"
 api="$sdk/platforms/android-36/android.jar"
-[[ -f "$mobile/Cargo.toml" && -x "$tc/bin/aarch64-linux-android26-clang" && -f "$api" && -x "$bt/aapt2" ]]
+[[ -f "$mobile/Cargo.toml" && -x "$tc/bin/armv7a-linux-androideabi26-clang" && -f "$api" && -x "$bt/aapt2" ]]
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$mobile/target}"
-env CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$tc/bin/aarch64-linux-android26-clang" \
-  CC_aarch64-linux-android="$tc/bin/aarch64-linux-android26-clang" \
-  CXX_aarch64-linux-android="$tc/bin/aarch64-linux-android26-clang++" \
-  AR_aarch64-linux-android="$tc/bin/llvm-ar" \
-  RANLIB_aarch64_linux_android="$tc/bin/llvm-ranlib" \
-  cargo build --release --locked --no-default-features --manifest-path "$mobile/Cargo.toml" --target aarch64-linux-android
+env CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="$tc/bin/armv7a-linux-androideabi26-clang" \
+  CC_armv7-linux-androideabi="$tc/bin/armv7a-linux-androideabi26-clang" \
+  CXX_armv7-linux-androideabi="$tc/bin/armv7a-linux-androideabi26-clang++" \
+  AR_armv7-linux-androideabi="$tc/bin/llvm-ar" \
+  RANLIB_armv7_linux_androideabi="$tc/bin/llvm-ranlib" \
+  cargo build --release --locked --no-default-features --manifest-path "$mobile/Cargo.toml" --target armv7-linux-androideabi
 stage="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/vyn-android-public.XXXXXXXX")"
 trap 'rm -rf -- "$stage"' EXIT
 umask 077
-mkdir -p "$stage/lib/arm64-v8a" "$stage/res" "$stage/classes"
-cp "$CARGO_TARGET_DIR/aarch64-linux-android/release/libytm_mobile.so" "$stage/lib/arm64-v8a/"
-cp "$tc/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" "$stage/lib/arm64-v8a/"
+mkdir -p "$stage/lib/armeabi-v7a" "$stage/res" "$stage/classes"
+cp "$CARGO_TARGET_DIR/armv7-linux-androideabi/release/libytm_mobile.so" "$stage/lib/armeabi-v7a/"
+cp "$tc/sysroot/usr/lib/arm-linux-androideabi/libc++_shared.so" "$stage/lib/armeabi-v7a/"
 cp -R "$mobile/res/." "$stage/res/"
 python3 "$mobile/icon-assets.py" android "$stage/res"
 python3 - "$mobile/AndroidManifest.xml" "$stage/AndroidManifest.xml" <<'PY'
@@ -98,30 +98,30 @@ require_badging() {
 # call it sdkVersion. Both spellings represent the same required minimum API.
 require_badging 'minimum SDK' "^(minSdkVersion|sdkVersion):'26'$"
 require_badging 'target SDK' "^targetSdkVersion:'36'$"
-require_badging 'native ABI' "^native-code: 'arm64-v8a'[[:space:]]*$"
+require_badging 'native ABI' "^native-code: 'armeabi-v7a'[[:space:]]*$"
 if grep -Fxq 'application-debuggable' <<< "$badging"; then
   echo 'Release APK marked debuggable; refusing output' >&2
   exit 2
 fi
-echo 'APK metadata verified: expected version, minimum API26, target API36, ARM64, not debuggable.'
-# Verify each library is really AArch64 and its ELF LOAD segments are at least
-# 16KiB aligned (NDK r28 defaults to flexible page-size support).
-for library in "$stage"/lib/arm64-v8a/*.so; do
+echo 'APK metadata verified: expected version, minimum API26, target API36, ARMv7, not debuggable.'
+# Verify each library is really ARM and its ELF LOAD segments are at least
+# 4KiB aligned (NDK ARMv7 libc++_shared.so ships 4KiB LOAD segments).
+for library in "$stage"/lib/armeabi-v7a/*.so; do
   elf_header="$("$tc/bin/llvm-readelf" -h "$library")"
-  if ! grep -Eq 'Machine:[[:space:]]+AArch64[[:space:]]*$' <<< "$elf_header"; then
-    echo "ELF ABI verification failed: $(basename "$library") is not AArch64" >&2
+  if ! grep -Eq 'Machine:[[:space:]]+ARM[[:space:]]*$' <<< "$elf_header" || ! grep -Eq 'Class:[[:space:]]+ELF32[[:space:]]*$' <<< "$elf_header"; then
+    echo "ELF ABI verification failed: $(basename "$library") is not ARM" >&2
     exit 2
   fi
   "$tc/bin/llvm-readelf" -lW "$library" | python3 -c 'import sys
 loads=[line.split() for line in sys.stdin if line.lstrip().startswith("LOAD ")]
-if not loads or any(int(row[-1], 0) < 16384 for row in loads): raise SystemExit("ELF LOAD alignment below 16KiB: "+sys.argv[1])
-print("ELF ARM64/16KiB verified:",sys.argv[1])' "$(basename "$library")"
+if not loads or any(int(row[-1], 0) < 4096 for row in loads): raise SystemExit("ELF LOAD alignment below 4KiB: "+sys.argv[1])
+print("ELF ARMv7/4KiB verified:",sys.argv[1])' "$(basename "$library")"
 done
 python3 - "$stage/aligned.apk" <<'PY'
 import sys, zipfile
 with zipfile.ZipFile(sys.argv[1]) as z:
     names=set(z.namelist())
-    required={"AndroidManifest.xml","classes.dex","lib/arm64-v8a/libytm_mobile.so","lib/arm64-v8a/libc++_shared.so"}
+    required={"AndroidManifest.xml","classes.dex","lib/armeabi-v7a/libytm_mobile.so","lib/armeabi-v7a/libc++_shared.so"}
     if not required <= names:
         raise SystemExit("APK required entries missing: "+str(sorted(required-names)))
     if {n for n in names if n.startswith("lib/") and n.endswith(".so")} != {n for n in required if n.endswith(".so")}:
@@ -132,4 +132,4 @@ with zipfile.ZipFile(sys.argv[1]) as z:
 PY
 mv "$stage/aligned.apk" "$out"
 printf '%s\n' "$badging" | grep -E '^(package:|minSdkVersion:|sdkVersion:|targetSdkVersion:|native-code:)'
-printf 'Unsigned, non-debuggable, ARM64/16KiB aligned release APK: %s\n' "$out"
+printf 'Unsigned, non-debuggable, ARMv7/4KiB ELF and 16KiB ZIP aligned release APK: %s\n' "$out"
