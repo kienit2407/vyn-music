@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b0a10">
-  <meta name="description" content="Vyn is a Rust-native music player for iOS and Android. Bring your own music, make it feel yours. Currently in development beta.">
+  <meta name="description" content="Vyn is a Rust-native music player for iOS and Android with fast native startup and no ads added by Vyn. Currently in development beta.">
   <title>Vyn — Music, in your element.</title>
   <link rel="icon" type="image/svg+xml" href="./assets/vyn-web.svg">
   <link rel="stylesheet" href="./styles.css">
@@ -67,7 +67,7 @@
           <a class="button button-primary" href="https://github.com/kienit2407/vyn-music"><svg class="icon" aria-hidden="true"><use href="#icon-github"/></svg> Project on GitHub</a>
           <a class="button button-secondary" href="#features">Explore Vyn</a>
         </div>
-        <p class="small-note">No in-app ads · Local listening without an account · Based on Aeri / ytm-rs (GPL-3.0-only)</p>
+        <p class="small-note">No ads added by Vyn · Fast native startup · Local listening without an account</p>
       </div>
       <figure class="app-preview container" data-scrollframe aria-label="Vyn development Disc and Karaoke interface screenshots">
         <div class="preview-shell" data-device>
@@ -84,7 +84,7 @@
 
     <section class="container project-metrics" aria-label="About Vyn">
       <div class="metric"><strong>iOS<span> + </span>Android</strong><span>Mobile development beta</span></div>
-      <div class="metric"><strong>Rust</strong><span>Native rendering and audio core</span></div>
+      <div class="metric"><strong>≈62.8<span> MB</span></strong><span>iOS Release app bundle</span></div>
       <div class="metric"><strong>14</strong><span>Launcher icon styles</span></div>
       <div class="metric"><strong>GPL-3.0</strong><span>Based on Aeri / ytm-rs</span></div>
       <div class="project-repo"><div class="source-name"><img src="./assets/vyn-web.svg" alt="" width="38" height="38"><div><strong>Vyn Mobile</strong><span>Development project</span></div></div><div class="repo-stats">
@@ -155,7 +155,7 @@
     <section class="container editorial-section engine-section" id="engine" aria-labelledby="engine-title">
       <div class="section-heading" data-reveal><p class="section-label">Under the hood</p><h2 id="engine-title">A native Rust player. Not a browser shell.</h2><p>Vyn uses the Rust core and the egui interface with wgpu rendering on mobile, together with native iOS and Android integration.</p></div>
       <div class="engine-diagram" data-reveal><div class="engine-column"><div class="engine-node"><svg class="icon"><use href="#icon-file"/></svg><span><b>Local audio</b><small>Files you choose</small></span></div><div class="engine-node"><svg class="icon"><use href="#icon-lyrics"/></svg><span><b>Timed lyrics</b><small>User-provided LRC</small></span></div><div class="engine-node"><svg class="icon"><use href="#icon-account"/></svg><span><b>Google library</b><small>Optional metadata · beta</small></span></div></div><div class="engine-hub"><img src="./assets/vyn-web.svg" width="70" height="70" alt=""><b>Vyn</b><small>Rust core</small></div><div class="engine-column"><div class="engine-node"><svg class="icon"><use href="#icon-record"/></svg><span><b>Audio playback</b><small>Native audio engine</small></span></div><div class="engine-node"><svg class="icon"><use href="#icon-palette"/></svg><span><b>egui + wgpu</b><small>Interface and rendering</small></span></div><div class="engine-node"><svg class="icon"><use href="#icon-mobile"/></svg><span><b>iOS and Android</b><small>Platform integration</small></span></div></div></div>
-      <div class="engine-notes" data-reveal><article><h3>Native rendering</h3><p>Vyn draws the player and navigation through Rust and wgpu rather than embedding a web page as the app UI.</p></article><article><h3>Local files first</h3><p>Native file pickers let you choose your own audio and lyric files. Local listening does not require Google sign-in.</p></article><article><h3>Mobile-first design</h3><p>Floating playback controls, responsive spacing and reduced-motion-aware transitions bring the shared player to smaller screens.</p></article></div>
+      <div class="engine-notes" data-reveal><article><h3>Fast native startup</h3><p>Vyn renders the interface directly with Rust and wgpu and opens when ready, without a fixed splash-screen delay.</p></article><article><h3>Local files first</h3><p>Native file pickers let you choose your own audio and lyric files. Local listening does not require Google sign-in.</p></article><article><h3>Mobile-first design</h3><p>Floating playback controls, responsive spacing and reduced-motion-aware transitions bring the shared player to smaller screens.</p></article></div>
     </section>
 
     <section class="container beta-section" id="open-source" data-reveal aria-labelledby="beta-title">
@@ -166,6 +166,8 @@
       <div class="section-heading" data-reveal><p class="section-label">FAQ</p><h2 id="faq-title">Questions, answered.</h2></div>
       <div class="faq-list" data-reveal>
         <details><summary>Is Vyn available to download?</summary><div class="faq-answer"><p>Vyn is currently a mobile development beta. Public releases are not available yet. Check the project on GitHub for updates.</p></div></details>
+        <details><summary>How big is Vyn?</summary><div class="faq-answer"><p>The measured iOS Release app bundle is approximately 62.8 MB, excluding your songs, cache and other app data. Android package size will differ.</p></div></details>
+        <details><summary>Does Vyn show ads?</summary><div class="faq-answer"><p>Vyn does not add advertising to the app. External services may have their own advertising or access requirements.</p></div></details>
         <details><summary>What can I listen to?</summary><div class="faq-answer"><p>Import audio files you own or are authorized to use. Local playback can work without Google sign-in, and you can import your own timed lyrics.</p></div></details>
         <details><summary>What does Google sign-in do?</summary><div class="faq-answer"><p>Optional Google identity and official YouTube playlist metadata management are in development. Availability depends on consent, configuration and verification. See the <a href="./privacy/">privacy policy</a> for details.</p></div></details>
         <details><summary>Is Vyn related to Aeri?</summary><div class="faq-answer"><p>Vyn is an independent mobile project derived from Aeri (formerly ytm-rs), licensed GPL-3.0-only. It is not affiliated with Google, YouTube or Aeri.</p></div></details>
