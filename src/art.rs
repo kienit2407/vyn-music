@@ -94,7 +94,7 @@ pub fn process(bytes: &[u8]) -> anyhow::Result<Art> {
 /// The still-cover pipeline over a decoded image: the sleeve's square crop, resized to
 /// SIZE×SIZE, then [`process_small`].
 fn process_rgb(img: &image::RgbImage) -> Art {
-    // The sleeve shows the thumbnail's square crop (`Thumb::square_uv`); a raw one is
+    // The sleeve shows the thumbnail's square crop (`Thumb::square_uv_bounds`); a raw one is
     // letterboxed 4:3 for many videos, and the backdrop's bars would tint toward the
     // accent as bands of colour nothing else shows. Crop first, like the sleeve does
     // (a view, not a copy: an embedded cover can be thousands of pixels across).

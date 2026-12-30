@@ -65,3 +65,46 @@ cargo +1.100.1 metadata --manifest-path mobile/Cargo.toml --offline --locked --n
 Script prints a SHA-256 for every file and the individual test names; count regressions fail. Stable and current modes intentionally have separate source scopes. The frozen run and the pre-extraction locked metadata command both passed. Manifest metadata with `--no-deps` is not a dependency resolution or compile check. Modules cover EQ, limiter, spectrum, permission-independent media/navigation/gesture policy, safe geometry, locale coverage and diagnostic redaction; they do not verify the native engine or prove playback.
 
 **Phase 1 source subset passed; native/runtime/performance baseline remains OPEN.** Continue reversible pure-code migration only, without upgrading native QA status.
+
+## [05] Phase 2A: canonical pure model seam
+
+Implemented on the isolated migration branch only: one `crates/vyn_core::model`
+definition for Thumb, Link, Track and Target, original serde attributes/field
+types and pure methods, crop bounds/thumbnail selection in core. The original
+app module re-exports the domain; URL formatting, shelves and locale behavior
+remain where they were. egui only converts normalized UV bounds into its Rect,
+using the original call sites (7 in widgets, 1 in nowplaying). The old app
+release and generated wrappers are untouched. No provider/media access was
+added. This slice is deliberately not full Phase 2 or a player.
+
+Actual results on pinned Rust/Cargo 1.100.1, Linux x86_64:
+
+- Core `cargo test --locked`: **8 passed, 0 failed**, using the exact pinned
+  registry versions and checksums. Repeated with `--offline --locked`: **8/8**.
+  Cases cover stable serde omission/default/null behaviors, full and minimal
+  records, older music-video flag, external Target tags, required-field
+  rejection, artist identity/order, crop boundaries/zero and selection ties.
+- Cross-check: **7/7 of the same shape/behavior tests** also passed against
+  temporary copies of the actual v1.0.3 model declarations/methods taken via
+  `git show v1.0.3:src/model.rs`; only the egui UV method and its corresponding
+  geometry test were excluded from that old-source oracle.
+- Both mobile and standalone lockfiles resolve the new path dependency in
+  metadata; existing mobile registry package records and checksums compared
+  byte-content-wise as TOML records, all identical, only `vyn_core` added to
+  legacy mobile dependency list. The core's standalone lock was accepted by
+  actual locked Cargo test. `cargo tree --locked -e normal`: serde and its
+  derive dependencies only; **no egui, eframe or wgpu**.
+- `cargo fmt --check` on the new crate: PASS. Current selected-source harness:
+  **69/69**, no baseline test files changed. Phase 0 verifier: **21/21**. Native
+  verification remains untested; the old mobile host's full offline
+  `cargo check --locked --manifest-path mobile/Cargo.toml --lib --no-default-features`
+  stops before compilation at uncached registry package `ab_glyph` (exit 101).
+  Native development libraries/SDKs are unavailable here. No full legacy app
+  compile/install or device pass is claimed.
+- No real account/media/credentials, app download or native build used.
+
+Next gate: independent review of the seam (especially old model shape, UV
+adapter and mobile build integration) before extracting the queue and ownership
+contracts. Source-level headless tests do not satisfy the open Phase 1 native
+baseline; actual player, playback lifecycle, storage migration and FRB are
+not yet implemented in this crate.

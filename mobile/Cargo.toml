@@ -29,6 +29,7 @@ desktop = []
 # tray-icon have no Android or iOS backend, so they are target-gated and the
 # few call sites are cfg-gated in the shared source.
 [dependencies]
+vyn_core = { path = "../crates/vyn_core" }
 ab_glyph = "=0.2.33"
 anyhow = "1.0.104"
 base64 = "0.22.1"

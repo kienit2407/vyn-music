@@ -8,6 +8,18 @@ use crate::model::{Card, Link, Target, Thumb, Track, pick_thumb, sized};
 use crate::theme::{self, icon};
 use crate::ytm::SongRating;
 
+/// Renderer adapter: the core owns crop geometry, egui owns texture rectangles.
+pub(super) trait ThumbEguiUv {
+    fn square_uv(&self) -> Rect;
+}
+
+impl ThumbEguiUv for Thumb {
+    fn square_uv(&self) -> Rect {
+        let uv = self.square_uv_bounds();
+        Rect::from_min_max(pos2(uv.min[0], uv.min[1]), pos2(uv.max[0], uv.max[1]))
+    }
+}
+
 /// The pointer is over `resp` with no other layer on top there. egui's own `contains_pointer`
 /// looks past the edge of a thin target on a higher layer (the progress line's, just above
 /// the player bar), so whatever's under it would light up as if pointed at.
