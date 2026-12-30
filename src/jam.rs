@@ -78,23 +78,8 @@ pub struct Member {
     pub name: String,
 }
 
-/// An added occurrence of a song in the room's queue.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct QueueEntry {
-    pub id: String,
-    pub owner: String,
-    pub by: Option<String>,
-}
-
-impl QueueEntry {
-    pub fn new(owner: String, by: Option<String>) -> Self {
-        Self {
-            id: uuid::Uuid::new_v4().to_string(),
-            owner,
-            by,
-        }
-    }
-}
+// Queue occurrence identity is shared; the Jam transport remains in this host.
+pub use vyn_core::jam_entry::QueueEntry;
 
 /// The host's queue and playback, as sent to guests.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

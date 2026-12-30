@@ -108,3 +108,22 @@ adapter and mobile build integration) before extracting the queue and ownership
 contracts. Source-level headless tests do not satisfy the open Phase 1 native
 baseline; actual player, playback lifecycle, storage migration and FRB are
 not yet implemented in this crate.
+
+## [06] Phase 2B prerequisite: Hidden policy and room occurrence identity
+
+Hidden song/artist selection, alias grouping, saved JSON and its 5 existing tests
+moved byte-for-byte to `crates/vyn_core/src/hidden.rs`; old UI module only
+re-exports. The original `QueueEntry` data structure and UUID v4 constructor
+moved exactly to `jam_entry.rs`. No relay/protocol/service clients were moved,
+started or contacted. UUID uniqueness/version and old optional attribution
+serialization have 2 additional tests.
+
+Reconstructed the worktree from the verified [05] Git bundle after cloud
+replacement; no personal/native data involved. Actual standalone Cargo result
+on restored pinned Rust 1.100.1: **15 passed** (8 model + 5 original Hidden +
+2 occurrence), 0 failed, 0 ignored. Offline locked repeat **15/15**.
+Core dependency tree now includes serde, serde_json, uuid and its local secure
+random provider; no egui/eframe/wgpu/network client. Core lock checksum records
+all match the original mobile registry lock (29 registry packages; target-specific
+records included); existing mobile lock packages/checksums unchanged, core path
+dependency now records serde_json and uuid as well. No app compile/runtime claim.
