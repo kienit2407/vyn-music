@@ -127,3 +127,53 @@ random provider; no egui/eframe/wgpu/network client. Core lock checksum records
 all match the original mobile registry lock (29 registry packages; target-specific
 records included); existing mobile lock packages/checksums unchanged, core path
 dependency now records serde_json and uuid as well. No app compile/runtime claim.
+
+## [07] Phase 2B: queue, Repeat and Shuffle extraction
+
+Canonical algorithms from `src/ui/queue.rs`, `shuffle.rs` moved together to
+`vyn_core`; the old UI modules now re-export them. The only other UI call-site
+changes are two identical hidden-artist-context assignments through the new
+setter. No session schema, queue-history window, provenance algorithms, pin
+semantics, occurrence identity, playlist loading, off-line selection or Undo
+logic was changed. The old mixed per-track/per-occurrence identity semantics
+are intentionally preserved, not silently redesigned in this extraction.
+
+Old phone-only compile selections now use the explicit Cargo feature
+`mobile-queue`. The Android/iOS dependency entry enables it; the default host
+does not. Metadata verified both entries. No forged target_os, no platform API
+in core. Before/after source oracle comparison was **byte-identical** for both
+moved files after applying just the approved import/visibility/feature
+adaptations, the hidden-context setter and pinned rustfmt.
+
+Executed on pinned Rust/Cargo 1.100.1, Linux x86_64 (locked, offline):
+
+| Check | Result |
+|---|---|
+| Frozen original queue/shuffle/hidden tests, default | 74/74 |
+| Frozen original tests, explicitly selected mobile policy | 75/75 |
+| Core default unit + model compatibility + public host contract | **89/89** (76 + 8 + 5) |
+| Core mobile-queue unit + model compatibility + public host contract | **91/91** (77 + 8 + 6) |
+| Current portable source baseline | 69/69 |
+| Phase 0 source/doc verifier | 21/21 |
+| New core formatting and no renderer dependency | Passed |
+| Legacy pinned metadata, including target-selective feature | Passed |
+
+No tests ignored or failed. The frozen source oracle is reproducible with
+`python3 docs/migration/run_queue_oracle.py`: it reads original files and
+dependency checkpoint from immutable Git objects, modifies only compile
+selection for the hosted source test, and performs the original tests (not
+an emulator). Downstream integration tests compile the public API as a normal
+dependency (without library cfg(test)): exercise duplicate playlist row
+identity/Undo, Repeat, the 200-row saved window and original index-relative
+manual/radio provenance, explicit local source marker and offline navigation,
+snapshot fencing and mobile shuffle eligibility, hidden artist own-list policy.
+The original 1.0.3 pin/duplicate semantics are the reference, not newly added
+upstream behavior. Both lockfiles unchanged from [06]; dependency graph only
+serde/serde_json/uuid and their registry dependencies, no renderer or network
+client added.
+
+**Phase 2B algorithms extracted and host-source APIs ready for independent
+review.** This is not an owner actor, transaction journal or playback engine;
+native old host compilation, actual device/offline playback and phase 1
+native/performance baseline remain OPEN. No app build, release, media fetch,
+credential access or user-data migration.

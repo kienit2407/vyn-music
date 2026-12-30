@@ -434,7 +434,7 @@ impl App {
             self.queue.replace_keeping_shuffle(tracks, start, fill)
         };
         if played {
-            self.queue.hidden_artist_list = hidden_artist_list;
+            self.queue.set_hidden_artist_list(hidden_artist_list);
             super::jam::requeue(self, queued);
         }
         if hidden {
@@ -574,7 +574,7 @@ impl App {
         let queued = super::jam::to_come(self);
         let played = self.queue.replace_shuffled(tracks, fill);
         if played {
-            self.queue.hidden_artist_list = hidden_artist_list;
+            self.queue.set_hidden_artist_list(hidden_artist_list);
             super::jam::requeue(self, queued);
             super::jam::queue_came_back(self);
         }
