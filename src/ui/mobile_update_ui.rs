@@ -96,6 +96,7 @@ fn update_button(app:&mut App,ui:&mut Ui,state:&Status,width:Option<f32>)->bool 
     {
         mobile_update::open_ios(r);
         app.update_seen=Some(r.version.clone());
+        app.mobile_update_seen_dirty=true;
         app.mobile_updater.dismiss();
     }
     true
@@ -179,6 +180,7 @@ pub(super) fn dialog(app:&mut App,ctx:&egui::Context) {
     });
     if later||dismissed{
         app.update_seen=Some(version);
+        app.mobile_update_seen_dirty=true;
         app.mobile_updater.dismiss();
     }
 }

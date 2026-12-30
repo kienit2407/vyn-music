@@ -1243,6 +1243,8 @@ pub struct App {
     updater: Option<crate::update::Updater>,
     #[cfg(any(target_os="ios",target_os="android"))]
     mobile_updater: crate::mobile_update::Updater,
+    #[cfg(any(target_os="ios",target_os="android"))]
+    mobile_update_seen_dirty: bool,
     /// The cache Settings › Storage measures and clears.
     storage: crate::cache::Storage,
     auto_update: bool,
@@ -1732,6 +1734,8 @@ impl App {
             updater: None,
             #[cfg(any(target_os="ios",target_os="android"))]
             mobile_updater: Default::default(),
+            #[cfg(any(target_os="ios",target_os="android"))]
+            mobile_update_seen_dirty: false,
             storage: Default::default(),
             auto_update: get("auto_update").is_none_or(|v| v == "1"),
             update_nightly: crate::update::launch_nightly(
@@ -3872,6 +3876,14 @@ impl eframe::App for App {
         shell::suggestions(self, &ctx);
         recognize::inline(self, &ctx);
         shell::toast(self, &ctx, now);
+        #[cfg(any(target_os="ios",target_os="android"))]
+        if self.mobile_update_seen_dirty {
+            if let (Some(storage),Some(version))=(frame.storage_mut(),self.update_seen.as_ref()) {
+                storage.set_string("update_seen",version.clone());
+                storage.flush();
+                self.mobile_update_seen_dirty=false;
+            }
+        }
         // Mobile language changes take effect on relaunch. Save the selection
         // on the frame it was committed, rather than waiting for autosave.
         #[cfg(any(target_os = "ios", target_os = "android"))]
