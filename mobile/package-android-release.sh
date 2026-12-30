@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# Build a public, non-debuggable, optimized and unsigned ARM64 APK from the
+# checked-out repository. Signing is deliberately separate. No device actions.
+set -euo pipefail
+repo="$(pwd -P)"
+mobile="$repo/mobile"
+out="${1:?usage: run from repository root: build-android-release-unsigned.sh ABS_OUTPUT.apk}"
+[[ "$out" == /* ]] || { echo "Output must be absolute" >&2; exit 2; }
+[[ "$out" == *.apk ]] || { echo "Output must end in .apk" >&2; exit 2; }
+[[ ! -e "$out" ]] || { echo "Refusing to overwrite existing output" >&2; exit 2; }
+sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK missing}}"
+ndk="${ANDROID_NDK_HOME:-$sdk/ndk/28.2.13676358}"
+case "$(uname -s)" in
+  Linux) host=linux-x86_64 ;;
+  Darwin) host=darwin-x86_64 ;;
+  *) echo "Unsupported NDK host" >&2; exit 2 ;;
+esac
+tc="$ndk/toolchains/llvm/prebuilt/$host"
+bt="$sdk/build-tools/36.0.0"
+api="$sdk/platforms/android-36/android.jar"
+[[ -f "$mobile/Cargo.toml" && -x "$tc/bin/aarch64-linux-android26-clang" && -f "$api" && -x "$bt/aapt2" ]]
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$mobile/target}"
+env CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$tc/bin/aarch64-linux-android26-clang" \
+  CC_aarch64-linux-android="$tc/bin/aarch64-linux-android26-clang" \
+  CXX_aarch64-linux-android="$tc/bin/aarch64-linux-android26-clang++" \
+  AR_aarch64-linux-android="$tc/bin/llvm-ar" \
+  RANLIB_aarch64_linux_android="$tc/bin/llvm-ranlib" \
+  cargo build --release --locked --no-default-features --manifest-path "$mobile/Cargo.toml" --target aarch64-linux-android
+stage="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/vyn-android-public.XXXXXXXX")"
+trap 'rm -rf -- "$stage"' EXIT
+umask 077
+mkdir -p "$stage/lib/arm64-v8a" "$stage/res" "$stage/classes"
+cp "$CARGO_TARGET_DIR/aarch64-linux-android/release/libytm_mobile.so" "$stage/lib/arm64-v8a/"
+cp "$tc/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" "$stage/lib/arm64-v8a/"
+cp -R "$mobile/res/." "$stage/res/"
+python3 "$mobile/icon-assets.py" android "$stage/res"
+python3 - "$mobile/AndroidManifest.xml" "$stage/AndroidManifest.xml" <<'PY'
+from pathlib import Path
+import sys
+source = Path(sys.argv[1]).read_text()
+old = 'android:debuggable="true"'
+if source.count(old) != 1:
+    raise SystemExit("Unexpected manifest debug flag; refusing release")
+Path(sys.argv[2]).write_text(source.replace(old, 'android:debuggable="false"'))
+PY
+"$bt/aapt2" compile --dir "$stage/res" -o "$stage/res.zip"
+"$bt/aapt2" link -o "$stage/base.apk" -I "$api" --manifest "$stage/AndroidManifest.xml" "$stage/res.zip"
+javac --release 8 -classpath "$api" -d "$stage/classes" "$mobile"/android/*.java
+"$bt/d8" --lib "$api" --min-api 26 --output "$stage" "$stage"/classes/dev/ytmrs/mobile/*.class
+(cd "$stage" && zip -q -0 -r base.apk lib && zip -q -0 base.apk classes.dex)
+mkdir -p "$(dirname "$out")"
+"$bt/zipalign" -P 16 -f 4 "$stage/base.apk" "$stage/aligned.apk"
+"$bt/zipalign" -c -P 16 4 "$stage/aligned.apk"
+badging="$("$bt/aapt2" dump badging "$stage/aligned.apk")"
+read -r expected_version expected_code < <(python3 - "$stage/AndroidManifest.xml" <<'PYMETA'
+import re, sys, xml.etree.ElementTree as ET
+root=ET.parse(sys.argv[1]).getroot()
+ns="{http://schemas.android.com/apk/res/android}"
+name=root.get(ns+"versionName","")
+code=root.get(ns+"versionCode","")
+if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",name) or not code.isdecimal() or int(code)<=0:
+    raise SystemExit("Invalid semantic release version or versionCode")
+print(name,code)
+PYMETA
+)
+grep -Fq "package: name='dev.ytmrs.mobile' versionCode='$expected_code' versionName='$expected_version'" <<< "$badging"
+grep -q "sdkVersion:'26'" <<< "$badging"
+grep -q "targetSdkVersion:'36'" <<< "$badging"
+grep -q "native-code: 'arm64-v8a'" <<< "$badging"
+if grep -q 'application-debuggable' <<< "$badging"; then
+  echo 'Release APK marked debuggable; refusing output' >&2
+  exit 2
+fi
+# Verify each library is really AArch64 and its ELF LOAD segments are at least
+# 16KiB aligned (NDK r28 defaults to flexible page-size support).
+for library in "$stage"/lib/arm64-v8a/*.so; do
+  "$tc/bin/llvm-readelf" -h "$library" | grep -q 'AArch64'
+  "$tc/bin/llvm-readelf" -lW "$library" | python3 -c 'import sys
+loads=[line.split() for line in sys.stdin if line.lstrip().startswith("LOAD ")]
+if not loads or any(int(row[-1], 0) < 16384 for row in loads): raise SystemExit("ELF LOAD alignment below 16KiB")'
+done
+python3 - "$stage/aligned.apk" <<'PY'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as z:
+    names=set(z.namelist())
+    required={"AndroidManifest.xml","classes.dex","lib/arm64-v8a/libytm_mobile.so","lib/arm64-v8a/libc++_shared.so"}
+    assert required <= names
+    assert {n for n in names if n.startswith("lib/") and n.endswith(".so")} == {n for n in required if n.endswith(".so")}
+    for n in names:
+        assert not n.lower().endswith((".p12",".jks",".keystore",".mobileprovision"))
+PY
+mv "$stage/aligned.apk" "$out"
+printf '%s\n' "$badging" | grep -E '^(package:|sdkVersion:|targetSdkVersion:|native-code:)'
+printf 'Unsigned, non-debuggable, ARM64/16KiB aligned release APK: %s\n' "$out"

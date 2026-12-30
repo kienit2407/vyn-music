@@ -1,0 +1,177 @@
+name: Vyn public release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  VYN_RUST_TOOLCHAIN: '1.100.1'
+  CARGO_INCREMENTAL: '0'
+
+jobs:
+  validate-tag:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Validate version tag and package metadata
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os, plistlib, re, tomllib, xml.etree.ElementTree as ET
+          from pathlib import Path
+          tag=os.environ["GITHUB_REF_NAME"]
+          match=re.fullmatch(r"v(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)",tag)
+          assert match, "Expected a vMAJOR.MINOR.PATCH tag"
+          major, minor, patch=map(int,match.groups())
+          assert minor < 100 and patch < 100
+          version=tag[1:]
+          build=major*10000+minor*100+patch
+          assert 1 <= build <= 2100000000
+          with open("mobile/Cargo.toml","rb") as f: assert tomllib.load(f)["package"]["version"]==version
+          with open("mobile/Cargo.lock","rb") as f:
+              packages=[p for p in tomllib.load(f)["package"] if p["name"]=="ytm-mobile"]
+              assert len(packages)==1 and packages[0]["version"]==version
+          with open("mobile/Info.plist","rb") as f: info=plistlib.load(f)
+          assert build//100 <= 9999
+          assert info["CFBundleShortVersionString"]==version and info["CFBundleVersion"]==f"{build//100}.{build%100}"
+          manifest=ET.parse("mobile/AndroidManifest.xml").getroot()
+          a="{http://schemas.android.com/apk/res/android}"
+          assert manifest.attrib[a+"versionName"]==version and manifest.attrib[a+"versionCode"]==str(build)
+          gradle=Path("mobile/google-auth/android/build.gradle").read_text()
+          assert re.search(r"(?m)^\s*versionCode\s+"+str(build)+r"\s*$",gradle)
+          assert re.search(r"(?m)^\s*versionName\s+'"+re.escape(version)+r"'\s*$",gradle)
+          print("Release metadata:",version,"build",build,"PASS")
+          PY
+
+  ios:
+    needs: validate-tag
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Build and verify unsigned device IPA
+        shell: bash
+        run: |
+          xcodebuild -version
+          VYN_IOS_OUTPUT="$RUNNER_TEMP/vyn-dist" bash mobile/package-ios-unsigned.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ios-unsigned-ipa
+          path: ${{ runner.temp }}/vyn-dist/Vyn-iOS-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+  android:
+    needs: validate-tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Prepare Android SDK and Rust toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK missing}}"
+          "${sdk}/cmdline-tools/latest/bin/sdkmanager" --install 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+          rustup toolchain install "$VYN_RUST_TOOLCHAIN" --profile minimal --target aarch64-linux-android
+      - name: Build and verify aligned release APK (no signing secrets)
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK missing}}"
+          export ANDROID_NDK_HOME="$sdk/ndk/28.2.13676358"
+          export RUSTUP_TOOLCHAIN="$VYN_RUST_TOOLCHAIN"
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/vyn-android-target"
+          unset YTM_LASTFM_API_KEY YTM_LASTFM_API_SECRET VYN_GOOGLE_AUTH VYN_GOOGLE_WEB_CLIENT_ID
+          bash mobile/package-android-release.sh "$RUNNER_TEMP/vyn-dist/Vyn-Android-arm64-unsigned-aligned.apk"
+      - name: Sign release APK with the permanent release key
+        shell: bash
+        env:
+          VYN_ANDROID_RELEASE_KEYSTORE_B64: ${{ secrets.VYN_ANDROID_RELEASE_KEYSTORE_B64 }}
+          VYN_ANDROID_RELEASE_STORE_PASSWORD: ${{ secrets.VYN_ANDROID_RELEASE_STORE_PASSWORD }}
+          VYN_ANDROID_RELEASE_CERT_SHA256: ${{ secrets.VYN_ANDROID_RELEASE_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          : "${VYN_ANDROID_RELEASE_KEYSTORE_B64:?Configure encrypted release-key secret}"
+          : "${VYN_ANDROID_RELEASE_STORE_PASSWORD:?Configure encrypted release-key password}"
+          : "${VYN_ANDROID_RELEASE_CERT_SHA256:?Configure release certificate fingerprint}"
+          umask 077
+          key="$(mktemp "$RUNNER_TEMP/vyn-release-key.XXXXXXXX")"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$VYN_ANDROID_RELEASE_KEYSTORE_B64" | base64 --decode > "$key"
+          unset VYN_ANDROID_RELEASE_KEYSTORE_B64
+          tools="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK missing}}/build-tools/36.0.0"
+          dist="$RUNNER_TEMP/vyn-dist"
+          "$tools/apksigner" sign --ks "$key" --ks-type PKCS12 --ks-key-alias vyn-release \
+            --ks-pass env:VYN_ANDROID_RELEASE_STORE_PASSWORD --key-pass env:VYN_ANDROID_RELEASE_STORE_PASSWORD \
+            --out "$dist/Vyn-Android-arm64-release.apk" "$dist/Vyn-Android-arm64-unsigned-aligned.apk"
+          "$tools/zipalign" -c -P 16 4 "$dist/Vyn-Android-arm64-release.apk"
+          report="$("$tools/apksigner" verify --min-sdk-version 26 --verbose --print-certs "$dist/Vyn-Android-arm64-release.apk")"
+          actual="$(printf '%s\n' "$report" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr 'A-F' 'a-f')"
+          expected="$(printf '%s' "$VYN_ANDROID_RELEASE_CERT_SHA256" | tr -d ' :\r\n' | tr 'A-F' 'a-f')"
+          [[ "$expected" =~ ^[0-9a-f]{64}$ && "$actual" == "$expected" ]]
+          printf '%s\n' 'Release APK signature and pinned certificate: PASS'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: android-arm64-release
+          path: ${{ runner.temp }}/vyn-dist/Vyn-Android-arm64-release.apk
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+  publish:
+    needs: [ios, android]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ios-unsigned-ipa
+          path: dist
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: android-arm64-release
+          path: dist
+      - name: Compute checksums and create GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd dist
+          test -s Vyn-Android-arm64-release.apk
+          test -s Vyn-iOS-unsigned.ipa
+          sha256sum Vyn-Android-arm64-release.apk Vyn-iOS-unsigned.ipa > SHA256SUMS.txt
+          cat > RELEASE_NOTES.md <<'NOTES'
+          Vyn public mobile sideload release, built from the tagged public source.
+
+          - Android: arm64 release APK, signed with Vyn's dedicated release key (Android 8/API 26+).
+          - iOS/iPadOS: unsigned arm64 device IPA (iOS/iPadOS 17+), for self-signing with SideStore.
+          - SHA256SUMS.txt lets you verify the downloaded packages.
+          - The public packages exclude developer OAuth credentials and the optional configured Google SDK. The connected Google library is not configured in this package.
+          - The build workflow checks package structure, platform and signature; real-device/SideStore installation QA is separate.
+          - Back up important local data before changing app signing identity.
+
+          [Install and update instructions](https://github.com/kienit2407/vyn-music/blob/main/docs/install.md).
+          NOTES
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Vyn $GITHUB_REF_NAME" --notes-file RELEASE_NOTES.md \
+            Vyn-Android-arm64-release.apk Vyn-iOS-unsigned.ipa SHA256SUMS.txt

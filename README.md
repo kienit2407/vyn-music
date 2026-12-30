@@ -14,8 +14,9 @@ lyrics with a phone-first player.
   splash-screen waiting period.
 - **No ads added by Vyn.** External services may have their own advertising
   and access requirements.
-- **Approximately 63 MB on iOS.** A measured iOS Release app bundle was
-  around 63 MB; personal music, cache and other app data are not included.
+- **Approximately 63 MB on iOS.** A measured developer iOS Release app bundle was
+  around 63 MB; the public package is built separately, and personal music,
+  cache and other app data are not included.
   Android package size differs.
 - **Native rendering and audio.** Rust, egui and wgpu, with native iOS and
   Android integration; not a browser shell for the app UI.
@@ -34,8 +35,7 @@ lyrics with a phone-first player.
 
 ## Development status
 
-Vyn is a mobile development beta. This source snapshot does not publish a
-signed iOS or Android installer. Optional Google sign-in and playlist metadata
+Vyn is an early public mobile sideload release, version 1.0.0. Download packages from [Releases](https://github.com/kienit2407/vyn-music/releases) when available; see the [installation and update guide](docs/install.md). Optional Google sign-in and playlist metadata
 depend on official SDK registration, consent and verification; you must
 configure your own OAuth client. The desktop Link client supports manual
 authenticated LAN pairing, status, pause and volume controls; compatibility
