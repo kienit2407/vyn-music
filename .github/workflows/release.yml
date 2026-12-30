@@ -194,7 +194,9 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
             --title "Vyn $GITHUB_REF_NAME" --notes-file RELEASE_NOTES.md \
             Vyn-Android-arm64-release.apk Vyn-iOS-unsigned.ipa SHA256SUMS.txt vyn-sidestore.json
-          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" > "$RUNNER_TEMP/vyn-release-draft.json"
+          release_id="$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json databaseId --jq '.databaseId')"
+          [[ "$release_id" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/releases/$release_id" > "$RUNNER_TEMP/vyn-release-draft.json"
           python3 - "$RUNNER_TEMP/vyn-release-draft.json" > "$RUNNER_TEMP/vyn-missing-digests.txt" <<'VERIFY_RELEASE'
           import hashlib, json, os, pathlib, sys
           release=json.load(open(sys.argv[1]))
@@ -225,6 +227,14 @@ jobs:
           python3 -c 'import pathlib,sys; assert pathlib.Path(sys.argv[1]).read_bytes().startswith(bytes.fromhex("89504e470d0a1a0a"))' "$RUNNER_TEMP/vyn-source-icon.png"
           gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest
           # Confirm the stable feed points at the just-published release.
-          curl --fail --silent --show-error --location --retry 5 --retry-all-errors --max-time 60 \
-            "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/vyn-sidestore.json" -o "$RUNNER_TEMP/vyn-live-source.json"
-          cmp vyn-sidestore.json "$RUNNER_TEMP/vyn-live-source.json"
+          live_url="https://github.com/$GITHUB_REPOSITORY/releases/latest/download/vyn-sidestore.json"
+          for attempt in {1..12}; do
+            if curl --fail --silent --show-error --location --max-time 20 "$live_url" -o "$RUNNER_TEMP/vyn-live-source.json" \
+              && cmp -s vyn-sidestore.json "$RUNNER_TEMP/vyn-live-source.json"; then
+              echo 'Public SideStore source matches verified release: PASS'
+              exit 0
+            fi
+            sleep 5
+          done
+          echo 'Release published, but public source cache has not yet converged; verify before announcing.' >&2
+          exit 1
