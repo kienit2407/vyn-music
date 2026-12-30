@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- White launch variant of the project's original Vyn V/disc mark. -->
+  <circle cx="512" cy="512" r="346" fill="none" stroke="#fff" stroke-width="18" opacity=".9"/>
+  <path d="M317 321 L512 691 L707 321" fill="none" stroke="#fff" stroke-width="112" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="512" cy="477" r="28" fill="#fff"/>
+</svg>

@@ -1,0 +1,167 @@
+[package]
+name = "ytm-mobile"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+# The Android system loads the cdylib and calls android_main; the bin target
+# serves desktop and iOS, where run-ios.sh copies the executable.
+[lib]
+name = "ytm_mobile"
+crate-type = ["cdylib", "rlib"]
+path = "src/lib.rs"
+
+# The bin is only needed on desktop and iOS. On Android it would fail to link
+# because the NDK libs (-lmediandk, -laaudio) precede the rlib and get dropped
+# by --as-needed, so it is gated behind the default "desktop" feature; the
+# Android build passes --no-default-features.
+[[bin]]
+name = "ytm-mobile"
+path = "src/main.rs"
+required-features = ["desktop"]
+
+[features]
+default = ["desktop"]
+desktop = []
+
+# The desktop's whole dependency set, for the ported src/ modules. rfd and
+# tray-icon have no Android or iOS backend, so they are target-gated and the
+# few call sites are cfg-gated in the shared source.
+[dependencies]
+ab_glyph = "=0.2.33"
+anyhow = "1.0.104"
+base64 = "0.22.1"
+bytes = "1.12.1"
+crossbeam-channel = "0.5.17"
+directories = "6.0.0"
+discord-rich-presence = "1.1.0"
+eframe = { version = "=0.37.0", default-features = false, features = ["default_fonts", "wgpu_no_default_features", "android-native-activity", "persistence", "clipboard", "links"] }
+egui = { version = "=0.37.0", features = ["monochrome_emoji_fonts"] }
+# For the safe-area insets' margin type, which egui doesn't re-export.
+epaint = "=0.37.0"
+egui_extras = { version = "=0.37.0", default-features = false, features = ["image"] }
+env_logger = { version = "0.11.11", default-features = false, features = ["humantime"] }
+fluent-templates = "0.15.1"
+futures-util = { version = "0.3.34", default-features = false, features = ["std", "sink"] }
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
+localzone = "0.3.1"
+log = "0.4.34"
+memmap2 = "0.9.11"
+raw-window-handle = "0.6"
+reqwest = { version = "0.12", default-features = false, features = ["default-tls", "gzip", "json", "socks"] }
+rubato = "5.1.0"
+cpal = "0.18.2"
+rodio = { version = "0.22.2", default-features = false, features = ["playback", "symphonia-aac", "symphonia-isomp4", "symphonia-mp3"] }
+rquickjs = "0.15.0"
+roxmltree = "0.21.1"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.157"
+skrifa = "0.44.0"
+# Music videos: YouTube's H.264, decoded on the CPU.
+openh264 = "0.8"
+sha1 = "0.10.7"
+sha2 = "0.10.9"
+hmac = "0.12.1"
+souvlaki = "0.8.3"
+tokio = { version = "1.53.3", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util"] }
+url = "2.5.9"
+tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect", "native-tls"] }
+mp4ameta = "0.13.0"
+# Tags of Opus downloads (Vorbis comments in Ogg), and the Ogg pages they are written in.
+lofty = "0.25.5"
+ogg = "0.9.2"
+md-5 = "0.10"
+unicode-normalization = "0.1.26"
+symphonia = { version = "0.5.5", default-features = false, features = ["mkv", "ogg", "aac"] }
+mpeg2ts-reader = "0.18.2"
+rusty-opus = "1.0.2"
+unicode-bidi = "0.3"
+unicode-segmentation = "1.13.3"
+# System-wide media shortcuts (hotkeys.rs); a no-op without a desktop platform.
+global-hotkey = "0.9"
+# The system's languages, for the default one.
+sys-locale = "0.3.2"
+# The lyrics cache's files (lyrics_cache.rs); already built for zip.
+flate2 = { version = "1.1.10", default-features = false, features = ["zlib-rs"] }
+# Node.js for yt-dlp, fetched when a song first needs it (node.rs).
+zip = { version = "9.8.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+tar = "0.4.46"
+liblzma = { version = "0.4.9", features = ["static"] }
+# AirPlay speakers (airplay.rs): finding them on the network.
+mdns-sd = "0.22.0"
+# Chromecast speakers' control channel is TLS (chromecast.rs).
+native-tls = "0.2"
+# AirPlay 2's transient pairing and its encryption (airplay/pair.rs).
+num-bigint = "0.4.8"
+hkdf = "0.12.4"
+chacha20poly1305 = "0.10.1"
+getrandom = "0.3.4"
+# AirPlay 2's requests and answers are binary plists (airplay/ap2.rs).
+plist = "1.10.4"
+# Recognize song (recognize/): Shazam's signature, and its request's IDs.
+realfft = "3.5"
+crc32fast = "1.5.2"
+uuid = { version = "1.27", features = ["v4"] }
+libc = "0.2"
+# The sign-in and proxy-auth windows (login.rs, turnstile.rs, proxy.rs).
+wry = "0.57.0"
+tao = "0.37.1"
+
+[target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
+tempfile = "3.27"
+
+[target.'cfg(target_os = "android")'.dependencies]
+winit = { version = "0.30", default-features = false }
+jni = "0.21.1"
+# The emulator's Vulkan driver crashes in create_bind_group_layout, so Android
+# uses GLES only; other platforms keep the full backend set.
+wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "gles", "wgsl"] }
+# native-tls on Android is OpenSSL, which the NDK doesn't ship: build it in.
+openssl = { version = "0.10", features = ["vendored"] }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "metal", "vulkan", "gles", "wgsl"] }
+
+# The OpenGL backend (glutin) has no iOS: there eframe runs on wgpu only.
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+eframe = { version = "=0.37.0", default-features = false, features = ["default_fonts", "wgpu_no_default_features", "android-native-activity", "glow", "persistence", "clipboard", "links"] }
+
+[target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
+# (The login Keychain is desktop-only: vault.rs gates its keyring use to those.)
+
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "=0.6.5"
+objc2-ui-kit = { version = "=0.3.2", default-features = false, features = ["UIApplication", "UIGeometry", "UIKeyboardLayoutGuide", "UILayoutGuide", "UITrackingLayoutGuide", "UIResponder", "UIView", "UIViewController", "UIWindow", "objc2-core-foundation"] }
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+# File dialogs and the tray icon; both cfg-gated out of the shared source on mobile.
+rfd = "0.17.2"
+tray-icon = "0.26.1"
+
+[build-dependencies]
+cc = "1"
+
+[dev-dependencies]
+egui_system_font_provider = "0.37.0"
+# Paused time: a stalled download's 20 s pass at once in tests.
+tokio = { version = "1.53.3", features = ["test-util"] }
+
+[profile.dev]
+debug = 0
+incremental = false
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[patch.crates-io]
+eframe = { path = "vendor/eframe" }
+egui-wgpu = { path = "vendor/egui-wgpu" }
+epaint = { path = "../vendor/epaint" }
+winit = { path = "../vendor/winit" }
+souvlaki = { path = "../vendor/souvlaki" }
+# rquickjs-sys ships no bindings for the mobile targets, and openh264-sys2's
+# build script doesn't know the iOS simulator's "sim" env: both vendored, with
+# the darwin bindings reused (the C ABI is the same) and "sim" mapped to no env.
+rquickjs-sys = { path = "vendor/rquickjs-sys" }
+openh264-sys2 = { path = "vendor/openh264-sys2" }

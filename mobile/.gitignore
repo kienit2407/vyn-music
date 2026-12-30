@@ -1,0 +1,10 @@
+/target/
+/build/
+/__pycache__/
+
+/android/debug.keystore
+/android/classes.dex
+/src/airplay.rs
+/src/audio.rs
+/src/hls.rs
+/src/media.rs

@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<title>Vyn — vintage walnut CRT radio icon</title>
+<desc>Original vector illustration with warm walnut bevels, an ivory front plate, convex reflective sage glass, two bronze knobs and five sound bars.</desc>
+<defs>
+  <linearGradient id="wood" x1=".12" y1="0" x2=".85" y2="1">
+    <stop stop-color="#6f4931"/><stop offset=".20" stop-color="#b18259"/><stop offset=".48" stop-color="#795239"/><stop offset=".76" stop-color="#936239"/><stop offset="1" stop-color="#4b2e21"/>
+  </linearGradient>
+  <linearGradient id="rim" x1=".1" y1="0" x2=".86" y2="1">
+    <stop stop-color="#cfae86"/><stop offset=".18" stop-color="#9a6944"/><stop offset=".45" stop-color="#69402a"/><stop offset=".70" stop-color="#805334"/><stop offset="1" stop-color="#40241a"/>
+  </linearGradient>
+  <linearGradient id="bronze" x1=".12" y1="0" x2=".9" y2="1">
+    <stop stop-color="#503322"/><stop offset=".22" stop-color="#c6a27b"/><stop offset=".5" stop-color="#80543a"/><stop offset=".77" stop-color="#ad7d48"/><stop offset="1" stop-color="#3e281d"/>
+  </linearGradient>
+  <linearGradient id="ivory" x1=".1" y1="0" x2=".83" y2="1">
+    <stop stop-color="#bdaa78"/><stop offset=".20" stop-color="#e0d2a7"/><stop offset=".57" stop-color="#f7edc9"/><stop offset=".86" stop-color="#fff5dc"/><stop offset="1" stop-color="#dcca95"/>
+  </linearGradient>
+  <linearGradient id="ivoryEdge" x1=".5" y1="0" x2=".5" y2="1"><stop stop-color="#6c5438"/><stop offset=".34" stop-color="#dcc79b"/><stop offset=".72" stop-color="#fff6d6"/><stop offset="1" stop-color="#ae885a"/></linearGradient>
+  <linearGradient id="screenRing" x1="0" y1="0" x2=".84" y2="1">
+    <stop stop-color="#585c4d"/><stop offset=".30" stop-color="#aaa99a"/><stop offset=".62" stop-color="#d9d4b9"/><stop offset="1" stop-color="#6b6c56"/>
+  </linearGradient>
+  <radialGradient id="glass" cx=".48" cy=".28" r=".83" fx=".47" fy=".12">
+    <stop stop-color="#c7cbc0"/><stop offset=".30" stop-color="#a3ada0"/><stop offset=".66" stop-color="#7c8e72"/><stop offset=".89" stop-color="#596c50"/><stop offset="1" stop-color="#394b39"/>
+  </radialGradient>
+  <linearGradient id="reflection" x1=".5" y1="0" x2=".5" y2="1">
+    <stop stop-color="#fffef2" stop-opacity=".71"/><stop offset=".28" stop-color="#f8fbef" stop-opacity=".42"/><stop offset="1" stop-color="#d4e0ca" stop-opacity=".22"/>
+  </linearGradient>
+  <linearGradient id="lowShade" x1=".5" y1="0" x2=".5" y2="1"><stop stop-color="#283b31" stop-opacity=".30"/><stop offset=".48" stop-color="#667e66" stop-opacity=".06"/><stop offset="1" stop-color="#c7d6a6" stop-opacity=".22"/></linearGradient>
+  <radialGradient id="vignette" cx=".5" cy=".46" r=".69"><stop offset=".56" stop-color="#182a20" stop-opacity="0"/><stop offset="1" stop-color="#12261b" stop-opacity=".33"/></radialGradient>
+  <linearGradient id="glassLip" x1=".5" y1="0" x2=".5" y2="1"><stop stop-color="#fffff4" stop-opacity=".93"/><stop offset=".37" stop-color="#d7e4cb" stop-opacity=".13"/><stop offset=".70" stop-color="#354c34" stop-opacity=".09"/><stop offset="1" stop-color="#d1e1b6" stop-opacity=".49"/></linearGradient>
+  <linearGradient id="knobOuter" x1=".16" y1="0" x2=".66" y2="1"><stop stop-color="#a98561"/><stop offset=".2" stop-color="#4a3b2e"/><stop offset=".62" stop-color="#272724"/><stop offset="1" stop-color="#1b1715"/></linearGradient>
+  <radialGradient id="knobBody" cx=".30" cy=".22" r=".88"><stop stop-color="#64574a"/><stop offset=".53" stop-color="#3e3b33"/><stop offset="1" stop-color="#1a1c1b"/></radialGradient>
+  <linearGradient id="knobMetal" x1=".18" y1="0" x2=".77" y2="1"><stop stop-color="#f0d6a3"/><stop offset=".35" stop-color="#ab855b"/><stop offset=".62" stop-color="#5f4936"/><stop offset="1" stop-color="#cc9a63"/></linearGradient>
+  <radialGradient id="knobCap" cx=".33" cy=".22" r=".84"><stop stop-color="#f4edda"/><stop offset=".34" stop-color="#d0c3a2"/><stop offset=".72" stop-color="#857c66"/><stop offset="1" stop-color="#453d2e"/></radialGradient>
+  <clipPath id="screen"><path d="M124 334C124 171 201 104 354 104H670C823 104 900 171 900 334V540C900 704 823 774 670 774H354C201 774 124 704 124 540Z"/></clipPath>
+  <clipPath id="grainFrame"><path fill-rule="evenodd" d="M0 0H1024V1024H0Z M87 236Q87 78 247 78H777Q937 78 937 236V790Q937 948 777 948H247Q87 948 87 790Z"/></clipPath>
+  <g id="knurl"><path d="M0 -47V-39" stroke="#bc9062" stroke-width="4.4" stroke-linecap="round" opacity=".75"/><path d="M3 -47V-39" stroke="#151514" stroke-width="2" stroke-linecap="round" opacity=".7"/></g>
+  <g id="dial">
+    <ellipse cy="6" rx="75" ry="73" fill="#573722" opacity=".20"/>
+    <circle r="70" fill="url(#knobOuter)" stroke="#ac8a68" stroke-width="2"/>
+    <circle r="62" fill="url(#knobBody)" stroke="#2c2621" stroke-width="3"/>
+    <circle r="51" fill="none" stroke="#987347" stroke-width="1.5" opacity=".55"/>
+    <g transform="rotate(0)"><path d="M0 -48V-40" stroke="#c29b69" stroke-width="5.3" stroke-linecap="round" opacity=".87"/><path d="M3 -48V-40" stroke="#171815" stroke-width="1.8" stroke-linecap="round" opacity=".8"/></g><g transform="rotate(22.5)"><path d="M0 -48V-40" stroke="#c29b69" stroke-width="5.3" stroke-linecap="round" opacity=".87"/><path d="M3 -48V-40" stroke="#171815" stroke-width="1.8" stroke-linecap="round" opacity=".8"/></g><g transform="rotate(45)"><path d="M0 -48V-40" stroke="#c29b69" stroke-width="5.3" stroke-linecap="round" opacity=".87"/><path d="M3 -48V-40" stroke="#171815" stroke-width="1.8" stroke-linecap="round" opacity=".8"/></g><g transform="rotate(67.5)"><path d="M0 -48V-40" stroke="#c29b69" stroke-width="5.3" stroke-linecap="round" opacity=".87"/><path d="M3 -48V-40" stroke="#171815" stroke-width="1.8" stroke-linecap="round" opacity=".8"/></g><g transform="rotate(90)"><path d="M0 -48V-40" stroke="#c29b69" stroke-width="5.3" stroke-linecap="round" opacity=".87"/><path d="M3 -48V-40" stroke="#171815" stroke-width="1.8" stroke-linecap="round" opacity=".8"/></g><g transform="rotate(112.5)"><path d="M0 -48V-40" stroke="#c29b69" stroke-width="5.3" stroke-linecap="round" opacity=".87"/><path d="M3 -48V-40" stroke="#171815" stroke-width="1.8" stroke-linecap="round" opacity=".8"/></g><g transform="rotate(135)"><path d="M0 -48V-40" stroke="#c29b69" stroke-width="5.3" stroke-linecap="round" opacity=".87"/><path d="M3 -48V-40" stroke="#171815" stroke-width="1.8" stroke-linecap="round" opacity=".8"/></g><g transform="rotate(157.5)"><path d="M0 -48V-40" stroke="#c29b69" stroke-width="5.3" stroke-linecap="round" opacity=".87"/><path d="M3 -48V-40" stroke="#171815" stroke-width="1.8" stroke-linecap="round" opacity=".8"/></g><g transform="rotate(180)"><path d="M0 -48V-40" stroke="#c29b69" stroke-width="5.3" stroke-linecap="round" opacity=".87"/><path d="M3 -48V-40" stroke="#171815" stroke-width="1.8" stroke-linecap="round" opacity=".8"/></g><g transform="rotate(202.5)"><path d="M0 -48V-40" stroke="#c29b69" stroke-width="5.3" stroke-linecap="round" opacity=".87"/><path d="M3 -48V-40" stroke="#171815" stroke-width="1.8" stroke-linecap="round" opacity=".8"/></g><g transform="rotate(225)"><path d="M0 -48V-40" stroke="#c29b69" stroke-width="5.3" stroke-linecap="round" opacity=".87"/><path d="M3 -48V-40" stroke="#171815" stroke-width="1.8" stroke-linecap="round" opacity=".8"/></g><g transform="rotate(247.5)"><path d="M0 -48V-40" stroke="#c29b69" stroke-width="5.3" stroke-linecap="round" opacity=".87"/><path d="M3 -48V-40" stroke="#171815" stroke-width="1.8" stroke-linecap="round" opacity=".8"/></g><g transform="rotate(270)"><path d="M0 -48V-40" stroke="#c29b69" stroke-width="5.3" stroke-linecap="round" opacity=".87"/><path d="M3 -48V-40" stroke="#171815" stroke-width="1.8" stroke-linecap="round" opacity=".8"/></g><g transform="rotate(292.5)"><path d="M0 -48V-40" stroke="#c29b69" stroke-width="5.3" stroke-linecap="round" opacity=".87"/><path d="M3 -48V-40" stroke="#171815" stroke-width="1.8" stroke-linecap="round" opacity=".8"/></g><g transform="rotate(315)"><path d="M0 -48V-40" stroke="#c29b69" stroke-width="5.3" stroke-linecap="round" opacity=".87"/><path d="M3 -48V-40" stroke="#171815" stroke-width="1.8" stroke-linecap="round" opacity=".8"/></g><g transform="rotate(337.5)"><path d="M0 -48V-40" stroke="#c29b69" stroke-width="5.3" stroke-linecap="round" opacity=".87"/><path d="M3 -48V-40" stroke="#171815" stroke-width="1.8" stroke-linecap="round" opacity=".8"/></g>
+    <circle r="36" fill="#171b18" stroke="#9f805a" stroke-width="2.5"/>
+    <circle r="26" fill="url(#knobMetal)" stroke="#47382c" stroke-width="2.4"/>
+    <circle r="20" fill="url(#knobCap)" stroke="#b49d79" stroke-width="1.7"/>
+    <path d="M-18 -6Q-15 -18 0 -19" fill="none" stroke="#fff5d9" stroke-width="2.8" stroke-linecap="round" opacity=".9"/>
+    <path d="M18 7Q14 18 1 19" fill="none" stroke="#332e23" stroke-width="2.8" stroke-linecap="round" opacity=".6"/>
+    <path d="M-41 -45A61 61 0 0 1 -8 -61" fill="none" stroke="#d5ad76" stroke-width="2.6" stroke-linecap="round" opacity=".8"/>
+  </g>
+<clipPath id="androidCabinet"><rect x="17" y="17" width="990" height="990" rx="203"/></clipPath>
+</defs>
+<!-- The square is opaque so iOS supplies its own adaptive mask. -->
+<g transform="translate(512 512) scale(.49) translate(-512 -512)"><g clip-path="url(#androidCabinet)">
+<rect x="17" y="17" width="990" height="990" rx="203" fill="url(#rim)" stroke="#d4b18a" stroke-width="3"/>
+<rect x="36" y="36" width="952" height="952" rx="187" fill="url(#wood)" stroke="#4e3020" stroke-width="8"/>
+<g clip-path="url(#grainFrame)" opacity=".23" fill="none" stroke-linecap="round">
+  <path d="M-40 28 C230 5 415 39 690 25 S910 37 1064 27" stroke="#e1b38a" stroke-width="2.3"/><path d="M-40 79 C230 61 415 85 690 76 S910 88 1064 78" stroke="#3a2418" stroke-width="1.5"/><path d="M-40 130 C230 117 415 131 690 127 S910 139 1064 129" stroke="#3a2418" stroke-width="1.5"/><path d="M-40 181 C230 173 415 177 690 178 S910 190 1064 180" stroke="#e1b38a" stroke-width="2.3"/><path d="M-40 232 C230 209 415 243 690 229 S910 241 1064 231" stroke="#3a2418" stroke-width="1.5"/><path d="M-40 283 C230 265 415 289 690 280 S910 292 1064 282" stroke="#3a2418" stroke-width="1.5"/><path d="M-40 334 C230 321 415 335 690 331 S910 343 1064 333" stroke="#e1b38a" stroke-width="2.3"/><path d="M-40 385 C230 377 415 381 690 382 S910 394 1064 384" stroke="#3a2418" stroke-width="1.5"/><path d="M-40 436 C230 413 415 447 690 433 S910 445 1064 435" stroke="#3a2418" stroke-width="1.5"/><path d="M-40 487 C230 469 415 493 690 484 S910 496 1064 486" stroke="#e1b38a" stroke-width="2.3"/><path d="M-40 538 C230 525 415 539 690 535 S910 547 1064 537" stroke="#3a2418" stroke-width="1.5"/><path d="M-40 589 C230 581 415 585 690 586 S910 598 1064 588" stroke="#3a2418" stroke-width="1.5"/><path d="M-40 640 C230 617 415 651 690 637 S910 649 1064 639" stroke="#e1b38a" stroke-width="2.3"/><path d="M-40 691 C230 673 415 697 690 688 S910 700 1064 690" stroke="#3a2418" stroke-width="1.5"/><path d="M-40 742 C230 729 415 743 690 739 S910 751 1064 741" stroke="#3a2418" stroke-width="1.5"/><path d="M-40 793 C230 785 415 789 690 790 S910 802 1064 792" stroke="#e1b38a" stroke-width="2.3"/><path d="M-40 844 C230 821 415 855 690 841 S910 853 1064 843" stroke="#3a2418" stroke-width="1.5"/><path d="M-40 895 C230 877 415 901 690 892 S910 904 1064 894" stroke="#3a2418" stroke-width="1.5"/><path d="M-40 946 C230 933 415 947 690 943 S910 955 1064 945" stroke="#e1b38a" stroke-width="2.3"/><path d="M-40 997 C230 989 415 993 690 994 S910 1006 1064 996" stroke="#3a2418" stroke-width="1.5"/>
+</g>
+<rect x="61" y="60" width="902" height="904" rx="171" fill="url(#bronze)" stroke="#543322" stroke-width="6.5"/>
+<rect x="75" y="74" width="874" height="878" rx="163" fill="url(#ivory)" stroke="url(#ivoryEdge)" stroke-width="8.8"/>
+<rect x="83" y="82" width="858" height="862" rx="153" fill="none" stroke="#fff1cf" stroke-opacity=".40" stroke-width="3"/>
+<path d="M112 241C112 126 177 90 290 90H737" stroke="#ffedbf" stroke-opacity=".37" stroke-width="8" stroke-linecap="round" fill="none"/>
+<!-- Convex CRT glass: bezel, shadow, gently reflective surface. -->
+<path d="M109 332C109 159 194 90 352 90H672C830 90 915 159 915 332V542C915 716 830 789 672 789H352C194 789 109 716 109 542Z" fill="#5a543f" opacity=".49" transform="translate(0 5)"/>
+<path d="M112 332C112 162 196 93 353 93H671C828 93 912 162 912 332V542C912 713 828 786 671 786H353C196 786 112 713 112 542Z" fill="url(#screenRing)" stroke="#565a45" stroke-width="4.3"/>
+<g clip-path="url(#screen)">
+  <rect x="120" y="100" width="784" height="680" fill="url(#glass)"/>
+  <path d="M112 391C365 485 665 485 913 391V785H112Z" fill="url(#lowShade)"/>
+  <path d="M110 93H915V391C664 475 361 480 110 391Z" fill="url(#reflection)"/>
+  <rect x="116" y="94" width="796" height="695" fill="url(#vignette)"/>
+  <path d="M149 250C165 163 224 133 325 127H696C791 130 858 169 873 250" stroke="#fffff2" stroke-width="10" stroke-linecap="round" fill="none" opacity=".14"/>
+  <path d="M143 489V538C143 680 214 751 358 751H665C806 751 875 681 881 538" stroke="#cddbb7" stroke-width="9" stroke-linecap="round" fill="none" opacity=".11"/>
+</g>
+<path d="M124 334C124 171 201 104 354 104H670C823 104 900 171 900 334V540C900 704 823 774 670 774H354C201 774 124 704 124 540Z" fill="none" stroke="#3f5040" stroke-opacity=".55" stroke-width="6"/>
+<path d="M130 334C130 175 207 110 356 110H668C817 110 894 175 894 334V540C894 700 817 768 668 768H356C207 768 130 700 130 540Z" fill="none" stroke="url(#glassLip)" stroke-width="4.8"/>
+<!-- Controls are comfortably inside the iOS safe mask. -->
+<use href="#dial" xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#dial" transform="translate(219 866)"/>
+<use href="#dial" xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#dial" transform="translate(805 866)"/>
+<g stroke-linecap="round">
+<path d="M397 849.5v39" stroke="#fff4ce" stroke-width="15" opacity=".8"/><path d="M396 846.5v39" stroke="#302d20" stroke-width="12"/><path d="M398 849.5v33" stroke="#1f261e" stroke-width="4" opacity=".55"/>
+<path d="M455 834v70" stroke="#fff4ce" stroke-width="15" opacity=".8"/><path d="M454 831v70" stroke="#302d20" stroke-width="12"/><path d="M456 834v64" stroke="#1f261e" stroke-width="4" opacity=".55"/>
+<path d="M513 818.5v101" stroke="#fff4ce" stroke-width="15" opacity=".8"/><path d="M512 815.5v101" stroke="#302d20" stroke-width="12"/><path d="M514 818.5v95" stroke="#1f261e" stroke-width="4" opacity=".55"/>
+<path d="M571 834v70" stroke="#fff4ce" stroke-width="15" opacity=".8"/><path d="M570 831v70" stroke="#302d20" stroke-width="12"/><path d="M572 834v64" stroke="#1f261e" stroke-width="4" opacity=".55"/>
+<path d="M629 849.5v39" stroke="#fff4ce" stroke-width="15" opacity=".8"/><path d="M628 846.5v39" stroke="#302d20" stroke-width="12"/><path d="M630 849.5v33" stroke="#1f261e" stroke-width="4" opacity=".55"/>
+</g>
+</g></g>
+</svg>

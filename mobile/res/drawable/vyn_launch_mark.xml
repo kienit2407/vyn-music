@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The white launch variant of the original Vyn V/disc mark. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="144dp" android:height="144dp"
+    android:viewportWidth="1024" android:viewportHeight="1024">
+    <path android:pathData="M512,166 A346,346 0,1 1,512,858 A346,346 0,1 1,512,166 Z"
+        android:fillColor="@android:color/transparent" android:strokeColor="#FFFFFF"
+        android:strokeAlpha="0.9" android:strokeWidth="18"/>
+    <path android:pathData="M317,321 L512,691 L707,321"
+        android:fillColor="@android:color/transparent" android:strokeColor="#FFFFFF"
+        android:strokeWidth="112" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+    <path android:pathData="M512,449 A28,28 0,1 1,512,505 A28,28 0,1 1,512,449 Z"
+        android:fillColor="#FFFFFF"/>
+</vector>

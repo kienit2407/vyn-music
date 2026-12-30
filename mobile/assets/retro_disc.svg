@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs><linearGradient id="bg" x2="0.88" y2="1"><stop stop-color="#481C24"/><stop offset="1" stop-color="#15151C"/></linearGradient><linearGradient id="metal" x2="1" y2="1"><stop stop-color="#FFB789"/><stop offset=".48" stop-color="#E26C4C"/><stop offset="1" stop-color="#9E3435"/></linearGradient><linearGradient id="disc" x2="1" y2="1"><stop stop-color="#423138"/><stop offset=".52" stop-color="#17191F"/><stop offset="1" stop-color="#402C34"/></linearGradient></defs>
+<path fill="url(#bg)" d="M0 0h1024v1024H0z"/>
+<circle cx="512" cy="512" r="344" fill="url(#disc)" stroke="url(#metal)" stroke-width="17"/>
+<g fill="none" stroke="#E5A591" stroke-opacity=".23" stroke-width="3"><circle cx="512" cy="512" r="310"/><circle cx="512" cy="512" r="288"/><circle cx="512" cy="512" r="266"/><circle cx="512" cy="512" r="244"/></g>
+<path d="M215 447a306 306 0 0 1 257-239" stroke="#FFCDAE" stroke-opacity=".5" stroke-width="8" fill="none" stroke-linecap="round"/>
+<circle cx="512" cy="512" r="211" fill="url(#metal)" stroke="#FFBA92" stroke-width="5"/>
+<path d="M389 389l123 235 123-235" fill="none" stroke="#3D2025" stroke-width="83" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="512" cy="487" r="24" fill="#FCD4AE"/>
+<path d="M381 738h262" stroke="#F2AB85" stroke-opacity=".4" stroke-width="8" stroke-linecap="round"/>
+</svg>

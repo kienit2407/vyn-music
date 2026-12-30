@@ -1,0 +1,57 @@
+# Build and development outputs (never commit signed artifacts or credentials).
+**/target/
+**/DerivedData/
+**/Pods/
+**/.gradle/
+**/__pycache__/
+**/node_modules/
+.DS_Store
+/mobile/build/
+/mobile/google-auth/android/build/
+/mobile/google-auth/android/local.properties
+/mobile/google-auth/ios/__pycache__/
+/mobile/android/debug.keystore
+/mobile/android/classes.dex
+/mobile/src/audio.rs
+/mobile/src/airplay.rs
+/mobile/src/hls.rs
+/mobile/src/media.rs
+*.apk
+*.ipa
+*.app
+*.xcarchive
+*.mobileprovision
+*.provisionprofile
+*.p12
+*.pfx
+*.pem
+*.key
+*.jks
+*.keystore
+*.cer
+*.crt
+*.log
+*.env
+.env
+.env.*
+local.properties
+keystore.properties
+key.properties
+client_secret*.json
+credentials*.json
+google-services.json
+/private/
+# Local test fixtures pending rights review. The app builds without these files;
+# a fresh clone cannot run the specific fixture tests until rights-cleared replacements are supplied.
+/src/testdata/opus.webm
+/src/testdata/unison-hey-boyyy.json
+/src/hls/testdata/aac.ts
+
+# Public source release excludes local planning files, old website copies, and optional
+# theme screenshots pending rights review. The deployed site is on gh-pages.
+/website/
+/DESIGN.md
+/PRODUCT.md
+/mobile/FEATURE_PARITY.md
+/mobile/UI_PLAN.md
+/assets/themes/covers/*.jpg

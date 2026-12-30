@@ -1,0 +1,46 @@
+plugins { id 'com.android.application' version '8.12.1' }
+def mobile = file('../..')
+def stage = file(providers.gradleProperty('vynStage').get())
+// Optional native Google build: each developer supplies their own public OAuth audience.
+// A base (non-Gradle) Android build does not require this registration.
+def webClient = providers.environmentVariable('VYN_GOOGLE_WEB_CLIENT_ID').getOrElse('')
+if (!(webClient ==~ /[0-9]+-[A-Za-z0-9_-]+[.]apps[.]googleusercontent[.]com/)) {
+    throw new GradleException('Set VYN_GOOGLE_WEB_CLIENT_ID to your registered public Web OAuth client ID.')
+}
+
+// AGP 8 owns the namespace. Keep the base aapt2 manifest intact and remove
+// its legacy namespace and debug flag. Let the Gradle variant choose debuggability.
+def gradleManifest = layout.buildDirectory.file('generated/vyn/AndroidManifest.xml').get().asFile
+gradleManifest.parentFile.mkdirs()
+gradleManifest.text = new File(mobile, 'AndroidManifest.xml').text.replace('package="dev.ytmrs.mobile"', '')
+        .replace('android:debuggable="true"', '')
+
+android {
+    namespace 'dev.ytmrs.mobile'
+    compileSdk 36
+    buildFeatures { buildConfig true }
+    defaultConfig {
+        applicationId 'dev.ytmrs.mobile'
+        minSdk 26
+        targetSdk 36
+        versionCode 1
+        versionName '0.1.0'
+        buildConfigField 'String', 'VYN_GOOGLE_WEB_CLIENT_ID', '"' + webClient + '"'
+    }
+    sourceSets {
+        main {
+            manifest.srcFile gradleManifest
+            java.srcDirs = [new File(mobile, 'android'), 'src/main/java']
+            res.srcDirs = [new File(stage, 'res')]
+            jniLibs.srcDirs = [new File(stage, 'lib')]
+        }
+    }
+    buildTypes { release { minifyEnabled false; signingConfig null } }
+    packaging { jniLibs { useLegacyPackaging true } }
+}
+dependencies {
+    implementation 'com.google.android.gms:play-services-auth:21.5.1'
+    implementation 'androidx.credentials:credentials:1.6.0'
+    implementation 'androidx.credentials:credentials-play-services-auth:1.6.0'
+    implementation 'com.google.android.libraries.identity.googleid:googleid:1.2.0'
+}

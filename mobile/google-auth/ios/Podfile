@@ -1,0 +1,15 @@
+platform :ios, '17.0'
+project 'VynGoogleIdentity.xcodeproj'
+target 'VynGoogleIdentity' do
+ use_frameworks! :linkage => :static
+ pod 'GoogleSignIn', '9.2.0'
+ pod 'AppAuth', '2.1.0'
+ pod 'GTMAppAuth', '5.0.0'
+ pod 'GTMSessionFetcher/Core', '3.5.0'
+ pod 'GoogleUtilities/Environment', '8.1.5'
+ pod 'GoogleUtilities/UserDefaults', '8.1.5'
+ pod 'AppCheckCore', '11.3.2'
+ pod 'PromisesObjC', '2.4.1'
+ pod 'PromisesSwift', '2.4.1'
+ pod 'RecaptchaInterop', '101.0.0'
+end

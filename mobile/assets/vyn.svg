@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+ <defs>
+  <radialGradient id="bg" cx="24%" cy="10%" r="105%"><stop stop-color="#393044"/><stop offset=".44" stop-color="#20192D"/><stop offset="1" stop-color="#100F1B"/></radialGradient>
+  <linearGradient id="disc" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#534877"/><stop offset=".35" stop-color="#211A33"/><stop offset=".71" stop-color="#2E203F"/><stop offset="1" stop-color="#181526"/></linearGradient>
+  <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#B6A8F4"/><stop offset=".33" stop-color="#54476F"/><stop offset=".65" stop-color="#9B78EC"/><stop offset="1" stop-color="#3A304F"/></linearGradient>
+  <linearGradient id="v" x1="0" y1="0" x2=".9" y2="1"><stop stop-color="#F6F1FF"/><stop offset=".48" stop-color="#C4AAFF"/><stop offset="1" stop-color="#8958F3"/></linearGradient>
+  <radialGradient id="shine" cx="35%" cy="20%" r="65%"><stop stop-color="#D7CBFF" stop-opacity=".22"/><stop offset="1" stop-color="#C2A3FF" stop-opacity="0"/></radialGradient>
+ </defs>
+ <path fill="url(#bg)" d="M0 0h1024v1024H0z"/>
+ <circle cx="512" cy="512" r="346" fill="url(#disc)" stroke="url(#rim)" stroke-width="7"/>
+ <circle cx="512" cy="512" r="326" fill="url(#shine)"/>
+ <g fill="none" stroke="#B9A3FF" opacity=".14" stroke-width="3">
+  <circle cx="512" cy="512" r="307"/><circle cx="512" cy="512" r="286"/><circle cx="512" cy="512" r="263"/><circle cx="512" cy="512" r="241"/>
+ </g>
+ <path d="M215 458 A302 302 0 0 1 445 217" stroke="#F2E8FF" stroke-opacity=".33" stroke-width="6" fill="none" stroke-linecap="round"/>
+ <path d="M809 576 A302 302 0 0 1 578 807" stroke="#AE83FF" stroke-opacity=".35" stroke-width="6" fill="none" stroke-linecap="round"/>
+ <path d="M317 321 L512 691 L707 321" fill="none" stroke="#100D1B" stroke-opacity=".6" stroke-width="126" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 8)"/>
+ <path d="M317 321 L512 691 L707 321" fill="none" stroke="url(#v)" stroke-width="112" stroke-linecap="round" stroke-linejoin="round"/>
+ <circle cx="512" cy="477" r="28" fill="#140F22" stroke="#BB9CFF" stroke-width="6"/>
+</svg>
