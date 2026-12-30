@@ -13,7 +13,7 @@ use crate::model::Track;
 
 use super::queue::{Entry, QueueFill};
 use super::{
-    App, Page, PlayingAs, Repeat, Session, Sleep, StagedNext, VideoChoice, jam, lyric_prefs, widgets,
+    App, Page, PlayingAs, Repeat, RestoreDisposition, Session, Sleep, StagedNext, VideoChoice, jam, lyric_prefs, widgets,
 };
 
 enum Start {
@@ -648,20 +648,20 @@ impl App {
         let Ok(s) = serde_json::from_str::<Session>(json) else {
             return;
         };
+        let disposition = s.restore_disposition(self.hide_explicit);
+        if disposition == RestoreDisposition::Ignore {
+            return;
+        }
         let Some(track) = s.queue.get(s.index).cloned() else {
             return;
         };
-        // It stopped on a song that's hidden now: nothing to pick up.
-        if self.hide_explicit && track.explicit {
-            return;
-        }
         self.queue.adopt_session(s.queue, s.index, s.unshuffled, s.queue_radio_rows, s.queue_manual_rows, s.queue_joined_ids);
         self.queue_list = s.list;
         self.queue.restore_mixed(s.mixed);
         #[cfg(any(target_os = "ios", target_os = "android"))]
         self.queue.restore_mobile_shuffle(s.mobile_shuffle_mode, s.mobile_shuffle_pins);
         #[cfg(any(target_os = "ios", target_os = "android"))]
-        if s.mobile_closed {
+        if disposition == RestoreDisposition::QueueOnlyClosed {
             // Keep the queue, but never restart the dismissed song on app launch.
             self.queue.index = None;
             self.mobile_closed_session = Some(json.to_owned());

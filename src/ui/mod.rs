@@ -112,6 +112,7 @@ use lists::{LIBRARY_SONGS, LIKED_MUSIC, Lists};
 use queue::Queue;
 pub use queue::Repeat;
 use shuffle::{shuffle, shuffle_to_play};
+use vyn_core::session::{RestoreDisposition, SESSION_KEY, Session};
 
 #[derive(Clone, PartialEq, Hash, Debug)]
 pub enum Page {
@@ -4338,8 +4339,6 @@ impl App {
     }
 }
 
-const SESSION_KEY: &str = "session";
-
 /// The heights offered for music videos. Decoding is on the CPU: 720p is easy, 1080p takes
 /// about three times as much.
 const VIDEO_QUALITIES: [u32; 4] = [1080, 720, 480, 360];
@@ -4456,45 +4455,6 @@ struct AccountCache {
     name: Option<String>,
     avatar: Option<String>,
     playlists: Vec<Card>,
-}
-
-/// What's saved between launches so the player picks up where it left off.
-#[derive(serde::Serialize, serde::Deserialize)]
-struct Session {
-    queue: Vec<Track>,
-    index: usize,
-    position_ms: u64,
-    duration_ms: u64,
-    #[cfg(any(target_os = "ios", target_os = "android"))]
-    #[serde(default)]
-    mobile_closed: bool,
-    #[serde(default)]
-    listened_at: u64,
-    /// The song version that was playing for the current music video (or the music video
-    /// for the current song): the position is its.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    playing_as: Option<Track>,
-    /// Shuffled: the order to go back to, so shuffle is still on after a restart.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    unshuffled: Option<Vec<String>>,
-    #[cfg(any(target_os = "ios", target_os = "android"))]
-    #[serde(default)]
-    mobile_shuffle_mode: queue::MobileShuffle,
-    #[cfg(any(target_os = "ios", target_os = "android"))]
-    #[serde(default)]
-    mobile_shuffle_pins: Vec<String>,
-    /// Shuffled: the songs Smart shuffle mixed in, which shuffle going off takes out.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    mixed: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    queue_radio_rows: Vec<usize>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    queue_manual_rows: Vec<usize>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    queue_joined_ids: Vec<String>,
-    /// The list the queue was started from.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    list: Option<queue::QueueList>,
 }
 
 /// When the sleep timer pauses: at a moment (the audio thread pauses then, see
@@ -4841,41 +4801,6 @@ mod time_tests {
     }
 }
 
-#[cfg(test)]
-mod session_tests {
-    use super::*;
-
-    #[test]
-    fn sessions_saved_before_song_versions_still_load() {
-        let old = r#"{"queue":[{"id":"a","title":"A","artists":[],"album":null,"duration":null,"thumbs":[],"track_nr":null,"plays":null}],"index":0,"position_ms":5000,"duration_ms":0}"#;
-        let s: Session = serde_json::from_str(old).unwrap();
-        assert!(!s.queue[0].music_video && !s.queue[0].explicit && s.playing_as.is_none());
-        // A song (or a session without a song version) saves as before, so an older
-        // version, or a jam guest on one, reads it too.
-        let saved = serde_json::to_string(&s).unwrap();
-        assert!(
-            !saved.contains("music_video")
-                && !saved.contains("explicit")
-                && !saved.contains("playing_as"),
-            "{saved}"
-        );
-        let video = Track {
-            music_video: true,
-            explicit: true,
-            ..s.queue[0].clone()
-        };
-        let back: Track = serde_json::from_str(&serde_json::to_string(&video).unwrap()).unwrap();
-        assert!(back.music_video && back.explicit);
-        // A song standing in for a liked video keeps that video across launches.
-        assert!(!saved.contains("stands_for"), "{saved}");
-        let stand_in = Track {
-            stands_for: Some("u6Pr452s_2s".into()),
-            ..s.queue[0].clone()
-        };
-        let back: Track = serde_json::from_str(&serde_json::to_string(&stand_in).unwrap()).unwrap();
-        assert_eq!(back.stands_for.as_deref(), Some("u6Pr452s_2s"));
-    }
-}
 
 #[cfg(test)]
 mod window_tests {

@@ -177,3 +177,29 @@ review.** This is not an owner actor, transaction journal or playback engine;
 native old host compilation, actual device/offline playback and phase 1
 native/performance baseline remain OPEN. No app build, release, media fetch,
 credential access or user-data migration.
+
+## [08] Phase 2C candidate: Session wire schema and restore disposition
+
+The canonical Session declaration and its original compatibility test now
+live in `vyn_core::session`; original fields, types, order, serde defaults,
+omission conditions and shared `SESSION_KEY` are retained exactly. The mobile
+compile selection becomes the existing explicit `mobile-queue` feature.
+The host uses the pure restore guard for its old invalid-index, explicit and
+mobile_closed decisions. Closed is **queue only** (not an instruction to
+start a song); ordinary restoration is paused. The remaining host persistence,
+native media and auto-resume path are untouched. Existing Queue serialization
+helpers and 50+150 saved window stay unchanged.
+
+Before another cloud replacement, both full Cargo test commands returned
+success on pinned Rust 1.100.1 (95 default / 97 mobile tests in the selected
+test suites, including 5 new wire/disposition tests in each configuration and
+the original moved compatibility test). The restored source patch was
+checked by SHA and the exact frozen Session declaration compared again:
+byte-identical after the visibility/feature adaptations. The retained WIP
+is the pre-rustfmt checkpoint; final clean-host rerun, formatting and frozen
+old-wire oracle are **pending independent verification after recovery**.
+The reproducible oracle is `python3 docs/migration/run_session_oracle.py`
+(3 wire tests each configuration, using actual frozen declarations; not a
+native playback test). No live app data, app.ron, native build or release
+used. The outer storage migration and atomic writer are the next separate
+slice, not a claim of completed Phase 2C.

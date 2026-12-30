@@ -5,4 +5,5 @@ pub mod hidden;
 pub mod jam_entry;
 pub mod model;
 pub mod queue;
+pub mod session;
 pub mod shuffle;
