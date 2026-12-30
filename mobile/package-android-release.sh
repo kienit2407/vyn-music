@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Build a public, non-debuggable, optimized and unsigned ARM64 APK from the
 # checked-out repository. Signing is deliberately separate. No device actions.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'rc=$?; printf "Android unsigned packaging failed at line %s (exit %s).\n" "$LINENO" "$rc" >&2' ERR
 repo="$(pwd -P)"
 mobile="$repo/mobile"
 out="${1:?usage: run from repository root: build-android-release-unsigned.sh ABS_OUTPUT.apk}"
@@ -50,7 +51,10 @@ javac --release 8 -classpath "$api" -d "$stage/classes" "$mobile"/android/*.java
 (cd "$stage" && zip -q -0 -r base.apk lib && zip -q -0 base.apk classes.dex)
 mkdir -p "$(dirname "$out")"
 "$bt/zipalign" -P 16 -f 4 "$stage/base.apk" "$stage/aligned.apk"
-"$bt/zipalign" -c -P 16 4 "$stage/aligned.apk"
+if ! "$bt/zipalign" -c -P 16 4 "$stage/aligned.apk"; then
+  echo 'APK ZIP alignment verification failed (16KiB shared libraries, 4-byte entries)' >&2
+  exit 2
+fi
 badging="$("$bt/aapt2" dump badging "$stage/aligned.apk")"
 read -r expected_version expected_code < <(python3 - "$stage/AndroidManifest.xml" <<'PYMETA'
 import re, sys, xml.etree.ElementTree as ET
@@ -63,32 +67,53 @@ if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",name) or not code.isdecimal() or i
 print(name,code)
 PYMETA
 )
-grep -Fq "package: name='dev.ytmrs.mobile' versionCode='$expected_code' versionName='$expected_version'" <<< "$badging"
-grep -q "sdkVersion:'26'" <<< "$badging"
-grep -q "targetSdkVersion:'36'" <<< "$badging"
-grep -q "native-code: 'arm64-v8a'" <<< "$badging"
-if grep -q 'application-debuggable' <<< "$badging"; then
+if ! grep -Fq "package: name='dev.ytmrs.mobile' versionCode='$expected_code' versionName='$expected_version'" <<< "$badging"; then
+  echo "APK package/version verification failed: expected dev.ytmrs.mobile $expected_version ($expected_code)" >&2
+  exit 2
+fi
+require_badging() {
+  local label="$1" pattern="$2"
+  if ! grep -Eq "$pattern" <<< "$badging"; then
+    printf 'APK %s verification failed (expected %s).\n' "$label" "$pattern" >&2
+    exit 2
+  fi
+}
+# Android build-tools 36 names this field minSdkVersion; older aapt versions
+# call it sdkVersion. Both spellings represent the same required minimum API.
+require_badging 'minimum SDK' "^(minSdkVersion|sdkVersion):'26'$"
+require_badging 'target SDK' "^targetSdkVersion:'36'$"
+require_badging 'native ABI' "^native-code: 'arm64-v8a'[[:space:]]*$"
+if grep -Fxq 'application-debuggable' <<< "$badging"; then
   echo 'Release APK marked debuggable; refusing output' >&2
   exit 2
 fi
+echo 'APK metadata verified: expected version, minimum API26, target API36, ARM64, not debuggable.'
 # Verify each library is really AArch64 and its ELF LOAD segments are at least
 # 16KiB aligned (NDK r28 defaults to flexible page-size support).
 for library in "$stage"/lib/arm64-v8a/*.so; do
-  "$tc/bin/llvm-readelf" -h "$library" | grep -q 'AArch64'
+  elf_header="$("$tc/bin/llvm-readelf" -h "$library")"
+  if ! grep -Eq 'Machine:[[:space:]]+AArch64[[:space:]]*$' <<< "$elf_header"; then
+    echo "ELF ABI verification failed: $(basename "$library") is not AArch64" >&2
+    exit 2
+  fi
   "$tc/bin/llvm-readelf" -lW "$library" | python3 -c 'import sys
 loads=[line.split() for line in sys.stdin if line.lstrip().startswith("LOAD ")]
-if not loads or any(int(row[-1], 0) < 16384 for row in loads): raise SystemExit("ELF LOAD alignment below 16KiB")'
+if not loads or any(int(row[-1], 0) < 16384 for row in loads): raise SystemExit("ELF LOAD alignment below 16KiB: "+sys.argv[1])
+print("ELF ARM64/16KiB verified:",sys.argv[1])' "$(basename "$library")"
 done
 python3 - "$stage/aligned.apk" <<'PY'
 import sys, zipfile
 with zipfile.ZipFile(sys.argv[1]) as z:
     names=set(z.namelist())
     required={"AndroidManifest.xml","classes.dex","lib/arm64-v8a/libytm_mobile.so","lib/arm64-v8a/libc++_shared.so"}
-    assert required <= names
-    assert {n for n in names if n.startswith("lib/") and n.endswith(".so")} == {n for n in required if n.endswith(".so")}
-    for n in names:
-        assert not n.lower().endswith((".p12",".jks",".keystore",".mobileprovision"))
+    if not required <= names:
+        raise SystemExit("APK required entries missing: "+str(sorted(required-names)))
+    if {n for n in names if n.startswith("lib/") and n.endswith(".so")} != {n for n in required if n.endswith(".so")}:
+        raise SystemExit("APK has missing or unexpected native-library entries")
+    if any(n.lower().endswith((".p12",".jks",".keystore",".mobileprovision")) for n in names):
+        raise SystemExit("Forbidden credential artifact entry in APK")
+    print("APK archive entries verified")
 PY
 mv "$stage/aligned.apk" "$out"
-printf '%s\n' "$badging" | grep -E '^(package:|sdkVersion:|targetSdkVersion:|native-code:)'
+printf '%s\n' "$badging" | grep -E '^(package:|minSdkVersion:|sdkVersion:|targetSdkVersion:|native-code:)'
 printf 'Unsigned, non-debuggable, ARM64/16KiB aligned release APK: %s\n' "$out"
