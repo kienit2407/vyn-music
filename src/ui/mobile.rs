@@ -3956,8 +3956,12 @@ fn search_header(app: &mut App, ui: &mut Ui, state: &mut State, now: f64) {
         if busy {
             ui.painter().circle_filled(rect.center(), radius, theme::with_alpha(accent(app), 0.16));
         }
-        widgets::icon_at(ui, rect.center(), if busy { icon::X } else { icon::MIC_VOCAL },
-            22.0, theme::with_alpha(ink(), if pending { 0.45 } else { 1.0 }));
+        let color = theme::with_alpha(ink(), if pending { 0.45 } else { 1.0 });
+        if busy {
+            widgets::icon_at(ui, rect.center(), icon::X, 22.0, color);
+        } else {
+            super::recognize::identify_music_icon(ui, rect.center(), 22.0, color);
+        }
         if !pending && response.has_focus() {
             widgets::focus_ring(ui, &response, hit.shrink(2.0), HIT / 2.0);
         }
@@ -4159,7 +4163,8 @@ pub(super) fn queue_tools(app: &mut App, ui: &mut Ui, player: bool) {
     if !picking && n > 0 {
         let mode = app.queue.mobile_shuffle();
         let enabled = !app.jam.active();
-        let can_reshuffle = enabled && app.queue.can_reshuffle_mobile();
+        let show_reshuffle = app.has_reshuffle_candidates_mobile();
+        let can_reshuffle = mode != super::queue::MobileShuffle::Off;
         ui.horizontal_wrapped(|ui| {
             if ui.add_enabled_ui(enabled, |ui| {
                 widgets::pill(ui, shuffle_mode_label(mode),
@@ -4168,7 +4173,10 @@ pub(super) fn queue_tools(app: &mut App, ui: &mut Ui, player: bool) {
             }).inner.clicked() && !super::nowplaying::horizontal_swipe_claimed(ui.ctx()) {
                 app.toggle_shuffle();
             }
-            if ui.add_enabled_ui(can_reshuffle, |ui| {
+            // No second chip or empty space without two movable upcoming songs.
+            // With movable entries, Off still offers the explanatory tap.
+            if show_reshuffle && ui.scope(|ui| {
+                if !can_reshuffle { ui.set_opacity(ui.opacity() * 0.55); }
                 widgets::pill(ui, crate::tr!("mobile-shuffle-reshuffle"), Some(icon::SHUFFLE), false)
             }).inner.clicked() && !super::nowplaying::horizontal_swipe_claimed(ui.ctx()) {
                 app.reshuffle_mobile();

@@ -203,6 +203,16 @@ impl<T: WinitApp> WinitAppWrapper<T> {
     }
 
     fn check_redraw_requests(&mut self, event_loop: &ActiveEventLoop) {
+        #[cfg(target_os = "android")]
+        {
+            use winit::platform::android::ActiveEventLoopExtAndroid;
+            if !event_loop.is_activity_resumed() {
+                self.windows_next_repaint_times.clear();
+                self.windows_redraw_deadlines.clear();
+                event_loop.set_control_flow(ControlFlow::Wait);
+                return;
+            }
+        }
         let now = Instant::now();
 
         let mut invisible_window_ids = Vec::new();
@@ -348,12 +358,27 @@ impl<T: WinitApp> ApplicationHandler<UserEvent> for WinitAppWrapper<T> {
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
         profiling::function_scope!(match &event {
             UserEvent::RequestRepaint { .. } => "UserEvent::RequestRepaint",
+            #[cfg(target_os = "android")]
+            UserEvent::AndroidBackgroundWake(_) => "UserEvent::AndroidBackgroundWake",
             #[cfg(feature = "accesskit")]
             UserEvent::AccessKitActionRequest(_) => "UserEvent::AccessKitActionRequest",
         });
 
         event_loop_context::with_event_loop_context(event_loop, move || {
             let event_result = match event {
+                #[cfg(target_os = "android")]
+                UserEvent::AndroidBackgroundWake(queued) => {
+                    use std::sync::atomic::Ordering;
+                    use winit::platform::android::ActiveEventLoopExtAndroid;
+                    // Clear before draining so a concurrent new event can schedule a successor.
+                    queued.store(false, Ordering::Release);
+                    let surface = self.winit_app.window_id_from_viewport_id(egui::ViewportId::ROOT)
+                        .and_then(|id| self.winit_app.window(id)).is_some();
+                    if !event_loop.is_activity_resumed() || !surface {
+                        self.winit_app.android_background_logic();
+                    }
+                    Ok(EventResult::Wait)
+                }
                 UserEvent::RequestRepaint {
                     when,
                     cumulative_pass_nr,

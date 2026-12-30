@@ -32,8 +32,57 @@ const SIZE: Vec2 = mini::SIZE;
 const MARGIN: f32 = 16.0;
 /// The card's corners over the app (its own window's are the system's).
 const RADIUS: f32 = 12.0;
+/// Mobile result only: one artwork/caption row and one full-width action row.
+const MOBILE_RESULT_HEIGHT: f32 = 164.0;
+const RESULT_GAP: f32 = 15.0;
+const RESULT_HIT: f32 = 48.0;
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub(super) fn identify_music_icon(ui: &Ui, center: Pos2, size: f32, color: Color32) {
+    // Original Vyn outline: three sound bars and an eighth note, not a mic.
+    super::vector::lucide(ui,
+        "M3 10v4M6 7v10M9 10v4M17 5v12M17 5l4 3M17 17a2.8 2.5 0 1 1-5.6 0a2.8 2.5 0 1 1 5.6 0",
+        center, size, color);
+}
+
+/// Prefer full translated labels, then the compact Play glyph, then the
+/// compact playlist glyph, without ever shrinking a touch target below 48pt.
+#[cfg(any(target_os = "android", target_os = "ios", test))]
+fn result_action_labels(width: f32, play: Option<f32>, playlist: f32) -> (bool, bool) {
+    match play {
+        None => (false, playlist <= width),
+        Some(play) if play + RESULT_GAP + playlist <= width => (true, true),
+        Some(_) if RESULT_HIT + RESULT_GAP + playlist <= width => (false, true),
+        Some(play) if play + RESULT_GAP + RESULT_HIT <= width => (true, false),
+        Some(_) => (false, false),
+    }
+}
 /// The player bar and a gap: where the toasts sit too.
 const OVER_BAR: f32 = 104.0;
+
+#[cfg(test)]
+mod result_geometry_tests {
+    use super::*;
+
+    #[test]
+    fn result_actions_fit_narrow_and_wide_mobile_panes() {
+        for screen in [320.0_f32, 360.0, 390.0, 440.0, 600.0, 744.0, 1133.0] {
+            let card = (screen - MARGIN * 2.0).min(SIZE.x);
+            for width in [card - 24.0, card - 118.0] {
+                for (play, playlist) in [(82.0, 145.0), (75.0, 224.0), (200.0, 300.0)] {
+                    let (lp, la) = result_action_labels(width, Some(play), playlist);
+                    let used = if lp { play } else { RESULT_HIT } + RESULT_GAP
+                        + if la { playlist } else { RESULT_HIT };
+                    assert!(used <= width, "{screen}: {used} > {width}");
+                    let (_, la) = result_action_labels(width, None, playlist);
+                    assert!(if la { playlist } else { RESULT_HIT } <= width);
+                }
+            }
+        }
+        assert_eq!(result_action_labels(376.0, Some(82.0), 145.0), (true, true));
+        assert_eq!(result_action_labels(170.0, Some(82.0), 224.0), (true, false));
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Recognizing {
@@ -123,6 +172,13 @@ pub(super) fn tick(app: &mut App, ctx: &egui::Context) {
         }
     }
     let Some(phase) = app.recognize.phase() else {
+        #[cfg(target_os = "ios")]
+        if crate::microphone::recording_active() {
+            // Do not resume our previous audio while the canceled input unit
+            // is still dropping and its session is restoring the old route.
+            ctx.request_repaint_after(Duration::from_millis(30));
+            return;
+        }
         // Canceled while listening: our song again, if still paused as we left it (or the
         // pause isn't through yet: this comes after it).
         if app.recognizing.paused.take().is_some_and(|p| {
@@ -300,7 +356,13 @@ pub(super) fn inline(app: &mut App, ctx: &egui::Context) {
     let inset = OVER_BAR;
     let mut size = SIZE;
     if phone {
-        size.x = size.x.min(screen.width() - MARGIN * 2.0);
+        size.x = size.x.min((screen.width() - MARGIN * 2.0).max(1.0));
+        // In a short landscape viewport retain the old height and use the
+        // compact action row rather than pushing the result above safe area.
+        if v.track.is_some() && !v.played
+            && screen.height() - inset - MARGIN >= MOBILE_RESULT_HEIGHT {
+            size.y = MOBILE_RESULT_HEIGHT;
+        }
     }
     let out = egui::Area::new(egui::Id::unique("recognize-card"))
         .order(egui::Order::Foreground)
@@ -405,7 +467,7 @@ struct Out {
 
 /// The card in `r`, laid out as the mini player's strip: the cover (or a badge while it
 /// listens) on the left, title and artists, and under them Play and Add to playlist, or
-/// what it hears. Close shows on hover, at the top right.
+/// what it hears. Close is always visible on mobile (hover on desktop).
 fn card(app: &App, ui: &mut Ui, r: Rect, v: &View, radius: f32) -> Out {
     let ctx = ui.ctx().clone();
     let mut out = Out::default();
@@ -420,9 +482,14 @@ fn card(app: &App, ui: &mut Ui, r: Rect, v: &View, radius: f32) -> Out {
     );
 
     let pad = 12.0;
+    let buttons = v.track.is_some() && !v.played;
+    let mobile = cfg!(any(target_os = "android", target_os = "ios"));
+    let mobile_result = mobile && (v.track.is_some() || (!v.busy && !v.failed));
+    let stacked = mobile_result && buttons && r.height() >= MOBILE_RESULT_HEIGHT;
     let art = Rect::from_min_size(
         r.min + Vec2::splat(pad),
-        Vec2::splat(r.height() - 2.0 * pad - 4.0),
+        // Retain the original cover size even when the action row moves below.
+        Vec2::splat(r.height().min(SIZE.y) - 2.0 * pad - 4.0),
     );
     let corner = theme::thumb_radius() + 1.0;
     match &v.track {
@@ -470,7 +537,12 @@ fn card(app: &App, ui: &mut Ui, r: Rect, v: &View, radius: f32) -> Out {
 
     // Title and artists, or what it's doing.
     let (x0, x1) = (art.right() + 12.0, r.right() - 10.0);
+    // Listening, identifying and error cards need the same permanent exit
+    // slot as a found result; reserve it before laying out their text.
+    let close_side = if mobile { RESULT_HIT } else { 28.0 };
+    let b = Rect::from_min_size(pos2(r.right() - close_side - 6.0, r.top() + if mobile { 4.0 } else { 6.0 }), Vec2::splat(close_side));
     let w = x1 - x0;
+    let caption_w = if mobile { (b.left() - x0 - 4.0).max(10.0) } else { w };
     let explicit = v.track.as_ref().is_some_and(|t| t.explicit);
     widgets::title_at(
         ui,
@@ -479,39 +551,61 @@ fn card(app: &App, ui: &mut Ui, r: Rect, v: &View, radius: f32) -> Out {
         explicit,
         theme::semibold(14.5),
         theme::text(),
-        w,
+        caption_w,
     );
-    let buttons = v.track.is_some() && !v.played;
-    let line = widgets::galley_wrapped(
-        ui,
-        &v.line,
-        theme::regular(12.5),
-        theme::text_dim(),
-        w,
-        if buttons { 1 } else { 2 },
-    );
+    let line = if mobile_result {
+        widgets::galley(ui, &v.line, theme::regular(12.5), theme::text_dim(), caption_w)
+    } else {
+        widgets::galley_wrapped(ui, &v.line, theme::regular(12.5), theme::text_dim(),
+            caption_w, if buttons { 1 } else { 2 })
+    };
     ui.painter()
         .galley(pos2(x0, art.top() + 22.0), line, theme::text_dim());
 
     // Where the strip has its controls.
     let cy = art.bottom() - 17.0;
     if buttons {
-        let row = Rect::from_min_max(pos2(x0, cy - 18.0), pos2(x1, cy + 18.0));
-        let mut row = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(row)
-                .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        );
-        row.spacing_mut().item_spacing.x = 8.0;
-        out.play = v.playable
-            && widgets::pill(&mut row, tr!("recognize-play"), Some(icon::PLAY), true).clicked();
-        out.playlist = widgets::pill(
-            &mut row,
-            tr!("recognize-playlist"),
-            Some(icon::LIST_PLUS),
-            false,
-        )
-        .clicked();
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        {
+            let row_rect = Rect::from_min_size(
+                pos2(if stacked { r.left() + pad } else { x0 }, r.bottom() - pad - RESULT_HIT),
+                egui::vec2(if stacked { r.width() - 2.0 * pad } else { x1 - x0 }, RESULT_HIT),
+            );
+            let mut row = ui.new_child(egui::UiBuilder::new()
+                .max_rect(row_rect).layout(egui::Layout::left_to_right(egui::Align::Center)));
+            row.set_clip_rect(row_rect.intersect(ui.clip_rect()));
+            row.spacing_mut().item_spacing.x = RESULT_GAP;
+            let play = tr!("recognize-play");
+            let playlist = tr!("recognize-playlist");
+            let (label_play, label_playlist) = result_action_labels(row_rect.width(),
+                v.playable.then(|| widgets::pill_width(&row, play, Some(icon::PLAY))),
+                widgets::pill_width(&row, playlist, Some(icon::LIST_PLUS)));
+            if v.playable {
+                out.play = if label_play { widgets::pill(&mut row, play, Some(icon::PLAY), true) }
+                    else { widgets::compact_action_pill(&mut row, play, icon::PLAY, true) }.clicked();
+            }
+            out.playlist = if label_playlist { widgets::pill(&mut row, playlist, Some(icon::LIST_PLUS), false) }
+                else { widgets::compact_action_pill(&mut row, playlist, icon::LIST_PLUS, false) }.clicked();
+        }
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        {
+            let row = Rect::from_min_max(pos2(x0, cy - 18.0), pos2(x1, cy + 18.0));
+            let mut row = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(row)
+                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            );
+            row.spacing_mut().item_spacing.x = 8.0;
+            out.play = v.playable
+                && widgets::pill(&mut row, tr!("recognize-play"), Some(icon::PLAY), true).clicked();
+            out.playlist = widgets::pill(
+                &mut row,
+                tr!("recognize-playlist"),
+                Some(icon::LIST_PLUS),
+                false,
+            )
+            .clicked();
+        }
     } else if v.played {
         widgets::text_at(
             ui,
@@ -534,7 +628,6 @@ fn card(app: &App, ui: &mut Ui, r: Rect, v: &View, radius: f32) -> Out {
     }
 
     // Close, as the strip's: on hover, over a backdrop so the title goes under it.
-    let b = Rect::from_min_size(pos2(r.right() - 34.0, r.top() + 6.0), Vec2::splat(28.0));
     let name = if v.busy {
         tr!("recognize-cancel")
     } else {
@@ -547,12 +640,12 @@ fn card(app: &App, ui: &mut Ui, r: Rect, v: &View, radius: f32) -> Out {
     .on_hover_text(name)
     .on_hover_cursor(egui::CursorIcon::PointingHand);
     let over = ctx.pointer_hover_pos().is_some_and(|p| r.contains(p));
-    let reveal = theme::anim_bool(
+    let reveal = if mobile { 1.0 } else { theme::anim_bool(
         &ctx,
         "recognize-close-reveal",
         over || resp.has_focus(),
         0.15,
-    );
+    ) };
     if reveal > 0.0 {
         let backdrop = theme::lerp_color(
             base,
@@ -565,7 +658,8 @@ fn card(app: &App, ui: &mut Ui, r: Rect, v: &View, radius: f32) -> Out {
         );
         ui.painter()
             .rect_filled(b.expand(2.0), 9.0, backdrop.gamma_multiply(reveal));
-        let h = theme::anim_bool(&ctx, resp.id.with("h"), resp.hovered(), 0.12);
+        let h = theme::anim_bool(&ctx, resp.id.with("h"),
+            if mobile { resp.is_pointer_button_down_on() } else { resp.hovered() }, 0.12);
         if h > 0.0 {
             ui.painter().rect_filled(
                 b,
@@ -573,12 +667,30 @@ fn card(app: &App, ui: &mut Ui, r: Rect, v: &View, radius: f32) -> Out {
                 Color32::from_rgb(0xC4, 0x2B, 0x1C).gamma_multiply(h * reveal),
             );
         }
-        let fg = theme::lerp_color(theme::text_dim(), Color32::WHITE, h);
-        icon_at(ui, b.center(), icon::X, 14.0, fg.gamma_multiply(reveal));
+        let fg = theme::lerp_color(if mobile { theme::text() } else { theme::text_dim() }, Color32::WHITE, h);
+        icon_at(ui, b.center(), icon::X, if mobile { 18.0 } else { 14.0 }, fg.gamma_multiply(reveal));
     }
-    // Not while still hidden: a quick click there was meant for the card.
-    out.close = resp.clicked() && (reveal > 0.5 || resp.has_focus());
+    // Only the desktop overlay distinguishes hidden button from background.
+    out.close = popup_close_clicked(mobile, resp.clicked(), reveal, resp.has_focus());
     out
+}
+
+/// Independent of recognition phase: a mobile tap must never need hover or focus.
+fn popup_close_clicked(mobile: bool, clicked: bool, reveal: f32, focused: bool) -> bool {
+    clicked && (mobile || reveal > 0.5 || focused)
+}
+
+#[test]
+fn recognition_close_taps_do_not_need_hover_on_mobile() {
+    // Waiting, listening, identifying, found, unsure, no match, and failed
+    // share this single handler (no phase condition at the call site).
+    for reveal in [0.0, 0.25, 1.0] {
+        assert!(popup_close_clicked(true, true, reveal, false));
+        assert!(!popup_close_clicked(true, false, reveal, false));
+    }
+    assert!(!popup_close_clicked(false, true, 0.0, false));
+    assert!(popup_close_clicked(false, true, 1.0, false));
+    assert!(popup_close_clicked(false, true, 0.0, true));
 }
 
 /// What's on the card's bottom row while it listens: bars from low to high, each as loud as
@@ -685,7 +797,7 @@ fn problem(p: &Problem) -> String {
         #[cfg(target_os = "ios")]
         Problem::NoDevice=>tr!("mobile-microphone-no-input").into(),
         #[cfg(target_os = "ios")]
-        Problem::DeviceChanged=>tr!("recognize-device-changed").into(),
+        Problem::DeviceChanged=>tr!("mobile-microphone-route-changed").into(),
         #[cfg(target_os = "ios")]
         Problem::Unsupported=>tr!("mobile-microphone-failed").into(),
         #[cfg(target_os = "android")]

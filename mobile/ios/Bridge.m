@@ -393,10 +393,68 @@ void vyn_open_sidestore_update(const char *primary, const char *fallback) {
 }
 
 typedef void (*VynMicrophoneCompletion)(uint64_t generation, int allowed);
-void ytm_microphone(uint64_t generation, VynMicrophoneCompletion done) {
-    [AVAudioApplication requestRecordPermissionWithCompletionHandler:^(BOOL allowed) {
-        done(generation, allowed ? 1 : 0);
-    }];
+
+// A system permission sheet is shown only for the undetermined state. A
+// previously denied grant cannot be re-prompted: offer Settings on this tap,
+// but never change permission or leave the app without the user's choice.
+static void VynMicrophoneDenied(uint64_t generation, VynMicrophoneCompletion done,
+                                NSString *title, NSString *message,
+                                NSString *settings, NSString *cancel) {
+    UIViewController *root = nil;
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (scene.activationState == UISceneActivationStateForegroundActive
+            && [scene isKindOfClass:UIWindowScene.class]) {
+            root = ((UIWindowScene *)scene).keyWindow.rootViewController;
+            if (root) break;
+        }
+    }
+    if (!root || root.presentedViewController) { done(generation, 0); return; }
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title
+        message:message preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:cancel style:UIAlertActionStyleCancel
+        handler:^(__unused UIAlertAction *action) { done(generation, 0); }]];
+    [alert addAction:[UIAlertAction actionWithTitle:settings style:UIAlertActionStyleDefault
+        handler:^(__unused UIAlertAction *action) {
+            done(generation, 0); // still denied; retry requires another explicit tap
+            NSURL *url = [NSURL URLWithString:UIApplicationOpenSettingsURLString];
+            if (url) [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
+        }]];
+    [root presentViewController:alert animated:YES completion:nil];
+}
+
+void ytm_microphone(uint64_t generation, VynMicrophoneCompletion done,
+                    const char *title, const char *message, const char *settings, const char *cancel) {
+    if (!done) return;
+    // Copy Rust-owned strings synchronously; the queued blocks outlive the FFI call.
+    NSString *alertTitle = @(title), *alertMessage = @(message);
+    NSString *settingsTitle = @(settings), *cancelTitle = @(cancel);
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive) {
+            NSLog(@"Vyn recognize microphone stage=permission foreground=inactive");
+            done(generation, 0);
+            return;
+        }
+        switch (AVAudioApplication.sharedInstance.recordPermission) {
+            case AVAudioApplicationRecordPermissionGranted:
+                NSLog(@"Vyn recognize microphone stage=permission state=granted");
+                done(generation, 1);
+                break;
+            case AVAudioApplicationRecordPermissionDenied:
+                NSLog(@"Vyn recognize microphone stage=permission state=denied");
+                VynMicrophoneDenied(generation, done, alertTitle, alertMessage, settingsTitle, cancelTitle);
+                break;
+            case AVAudioApplicationRecordPermissionUndetermined:
+                NSLog(@"Vyn recognize microphone stage=permission state=undetermined");
+                [AVAudioApplication requestRecordPermissionWithCompletionHandler:^(BOOL allowed) {
+                    NSLog(@"Vyn recognize microphone stage=permission result=%d", allowed ? 1 : 0);
+                    done(generation, allowed ? 1 : 0);
+                }];
+                break;
+            default:
+                done(generation, 0);
+                break;
+        }
+    });
 }
 
 // UIWindow key focus and UIApplication foreground are different on iOS
@@ -413,9 +471,18 @@ static NSString *vynRecordingCategory;
 static NSString *vynRecordingMode;
 static AVAudioSessionCategoryOptions vynRecordingOptions;
 static BOOL vynRecordingConfigured;
+static id vynRecordingRouteObserver;
+static NSTimeInterval vynRecordingRouteChangedAt;
+// A category change is asynchronous. Wait for a short quiet period before
+// creating a CPAL input unit whose route observer would see our own transition.
+static const NSTimeInterval VynRecordingRouteQuiet = 0.18;
 
 static void VynRestoreRecognitionSession(AVAudioSession *session) {
     if (!vynRecordingConfigured) return;
+    if (vynRecordingRouteObserver) {
+        [NSNotificationCenter.defaultCenter removeObserver:vynRecordingRouteObserver];
+        vynRecordingRouteObserver = nil;
+    }
     NSError *error = nil;
     if (![session setCategory:vynRecordingCategory mode:vynRecordingMode
                              options:vynRecordingOptions error:&error]) {
@@ -444,6 +511,13 @@ static int VynRecordingOnMain(int enabled) {
     vynRecordingMode = [session.mode copy];
     vynRecordingOptions = session.categoryOptions;
     vynRecordingConfigured = YES;
+    vynRecordingRouteChangedAt = NSProcessInfo.processInfo.systemUptime;
+    vynRecordingRouteObserver = [NSNotificationCenter.defaultCenter
+        addObserverForName:AVAudioSessionRouteChangeNotification object:session
+        queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note) {
+            if (vynRecordingConfigured)
+                vynRecordingRouteChangedAt = NSProcessInfo.processInfo.systemUptime;
+        }];
     NSError *error = nil;
     if (![session setCategory:AVAudioSessionCategoryPlayAndRecord
                          mode:AVAudioSessionModeDefault
@@ -460,12 +534,9 @@ static int VynRecordingOnMain(int enabled) {
         VynRestoreRecognitionSession(session);
         return -3;
     }
-    if (session.currentRoute.inputs.count == 0 || session.inputNumberOfChannels == 0
-        || !isfinite(session.sampleRate) || session.sampleRate <= 0) {
-        NSLog(@"Vyn recognize microphone stage=input-route code=0");
-        VynRestoreRecognitionSession(session);
-        return -1;
-    }
+    // Hardware input/route fields may still be transient just after activation.
+    // The cancellable Rust readiness loop checks them after the observed quiet period.
+    vynRecordingRouteChangedAt = NSProcessInfo.processInfo.systemUptime;
     return 1;
 }
 
@@ -485,6 +556,7 @@ static int VynRecordingReadyOnMain(void) {
     if (AVAudioApplication.sharedInstance.recordPermission != AVAudioApplicationRecordPermissionGranted) return -2;
     AVAudioSession *session=AVAudioSession.sharedInstance;
     if (![session.category isEqualToString:AVAudioSessionCategoryPlayAndRecord]) return -3;
+    if (NSProcessInfo.processInfo.systemUptime - vynRecordingRouteChangedAt < VynRecordingRouteQuiet) return 0;
     if (session.currentRoute.inputs.count == 0 || session.inputNumberOfChannels == 0
         || !isfinite(session.sampleRate) || session.sampleRate <= 0) return -1;
     return 1;

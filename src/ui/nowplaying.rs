@@ -380,7 +380,7 @@ pub fn overlay(app: &mut App, ctx: &egui::Context, now: f64) {
             if super::mobile::landscape_player_regions(screen).is_some() {
                 screen.height()
             } else {
-                (screen.height() - 268.0).max(0.0)
+                (screen.height() - MOBILE_EXPANDED_DOCK_HEIGHT).max(0.0)
             }
         }
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -917,12 +917,13 @@ fn body(app: &mut App, ui: &mut Ui, now: f64) {
             look.now_playing.fullscreen_progress_px,
         );
     }
+    let list_clip = ui.clip_rect();
     if (landscape.is_some() || (cfg!(any(target_os = "ios", target_os = "android"))
         && !app.fullscreen && ui.ctx().content_rect().height() < 620.0)) && content.is_positive() {
         let mut pane = ui.new_child(egui::UiBuilder::new().max_rect(content)
             .scope_id(egui::Id::unique("landscape-player-content")));
         pane.set_clip_rect(ui.clip_rect().intersect(content));
-        np_content(app, &mut pane, content, &track, video.as_ref(), video_lyrics, no_lyrics, now);
+        np_content(app, &mut pane, content, &track, video.as_ref(), video_lyrics, no_lyrics, now, list_clip);
     } else if content.is_positive() || !cfg!(any(target_os = "ios", target_os = "android")) {
         np_content(
             app,
@@ -933,6 +934,7 @@ fn body(app: &mut App, ui: &mut Ui, now: f64) {
             video_lyrics,
             no_lyrics,
             now,
+            list_clip,
         );
     }
     // A song gets the switch too once its music video is found (or is playing). Songs, not
@@ -1414,6 +1416,7 @@ fn np_content(
     video_lyrics: bool,
     no_lyrics: bool,
     now: f64,
+    list_clip: Rect,
 ) {
     use crate::preset::{Layout, Side};
     let look = app.look();
@@ -1754,6 +1757,17 @@ fn np_content(
             0.0
         };
         let r = rect.translate(vec2(0.0, rise));
+        // Up Next/Related can use the otherwise empty bottom gutter above the
+        // seek target. Do not move artwork, lyrics, or the transport itself;
+        // a corner theme can have a cover directly below the list.
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        let list_extra = if matches!(tab, NpTab::UpNext | NpTab::Related) && !app.fullscreen
+            && super::mobile::landscape_player_regions(ui.ctx().content_rect()).is_none() {
+            mobile_list_extra(content.bottom(), right.bottom(), ui.ctx().content_rect().bottom())
+        } else { 0.0 };
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        let list_extra = 0.0;
+        let r = r.with_max_y(r.bottom() + list_extra);
         // Only Related's card rails need to reach into the existing outer
         // gutter. Its vertical scroll content restores the same padding.
         #[cfg(any(target_os = "ios", target_os = "android"))]
@@ -1776,7 +1790,10 @@ fn np_content(
         let mut clip = if inset.is_some() {
             ui.clip_rect()
         } else {
-            content.expand2(expanded).intersect(ui.clip_rect())
+            // Short portrait intentionally clips the artwork pane to its old
+            // content rect. Only the enlarged list may use the outer clip.
+            content.with_max_y(content.bottom() + list_extra).expand2(expanded)
+                .intersect(if list_extra > 0.0 { list_clip } else { ui.clip_rect() })
         };
         if stacked_portrait {
             clip = clip.with_min_y(clip.min.y.max(right.top()));
@@ -1887,6 +1904,31 @@ fn fullscreen_progress(app: &mut App, ui: &mut Ui, screen: Rect, px: f32) {
                 ((p.x - r.left()) / r.width()).clamp(0.0, 1.0) * total,
             ));
         }
+    }
+}
+
+// Matches the fixed expanded endpoint in mobile::dock_height, even during close.
+#[cfg(any(target_os = "ios", target_os = "android", test))]
+const MOBILE_EXPANDED_DOCK_HEIGHT: f32 = 268.0;
+
+/// The transport starts 6pt inside its dock. Leave 4pt clear before the
+/// 48pt seek hit rect, and keep the existing 16pt list edge fade/padding.
+#[cfg(any(target_os = "ios", target_os = "android", test))]
+fn mobile_list_extra(content_bottom: f32, panel_bottom: f32, safe_bottom: f32) -> f32 {
+    if (panel_bottom - content_bottom).abs() >= 1.0 { return 0.0; }
+    (safe_bottom - MOBILE_EXPANDED_DOCK_HEIGHT + 2.0 - content_bottom).clamp(0.0, 18.0)
+}
+
+#[test]
+fn mobile_list_extension_stops_before_seek_and_preserves_corner_cover() {
+    for safe_bottom in [500.0_f32, 780.0, 932.0, 1133.0, 1376.0] {
+        let dock_top = safe_bottom - MOBILE_EXPANDED_DOCK_HEIGHT;
+        let original = dock_top - 16.0;
+        let extra = mobile_list_extra(original, original, safe_bottom);
+        assert_eq!(extra, 18.0);
+        assert_eq!(dock_top + 6.0 - (original + extra), 4.0);
+        assert_eq!(mobile_list_extra(original, original - 100.0, safe_bottom), 0.0);
+        assert_eq!(mobile_list_extra(dock_top + 2.0, dock_top + 2.0, safe_bottom), 0.0);
     }
 }
 

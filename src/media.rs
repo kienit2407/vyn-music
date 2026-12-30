@@ -229,10 +229,28 @@ impl Media {
 
     #[cfg(target_os = "android")]
     pub fn set_android_artwork(&mut self,id:&str,thumbs:&[crate::model::Thumb]){
-        self.android_artwork=Some((id.to_owned(),thumbs.iter().take(8).cloned().collect()));
+        let mut remembered: Vec<_> = thumbs.iter().take(8).cloned().collect();
+        if let Some(picked) = crate::model::pick_thumb(thumbs, 120)
+            && !remembered.iter().any(|t| t.url == picked.url)
+        {
+            remembered.push(picked.clone());
+        }
+        self.android_artwork=Some((id.to_owned(),remembered));
         if let Some(controls)=&mut self.controls {
             controls.set_artwork_keys(id,thumbs);
             self.resend=true;
+        }
+    }
+
+    #[cfg(target_os = "android")]
+    pub fn android_artwork_request(&self, id: &str) -> Option<i64> {
+        self.controls.as_ref()?.artwork_request(id)
+    }
+
+    #[cfg(target_os = "android")]
+    pub fn accept_android_artwork(&mut self, id: &str, asked: i64, url: &str, bytes: Arc<[u8]>) {
+        if let Some(controls) = &mut self.controls {
+            self.resend |= controls.accept_fetched_art(id, asked, url, bytes);
         }
     }
 

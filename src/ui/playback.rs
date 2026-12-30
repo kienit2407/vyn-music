@@ -397,7 +397,13 @@ impl App {
         }
         // Asked for without a cover too: the answer takes the song before's colours away.
         let (key, url) = (track.id.clone(), backend::art_url(track));
-        self.backend.request(Req::Art { key, url });
+        #[cfg(target_os = "android")]
+        let android_media_revision = self.media.as_ref().and_then(|m| m.android_artwork_request(&key));
+        self.backend.request(Req::Art {
+            key, url,
+            #[cfg(target_os = "android")]
+            android_media_revision,
+        });
     }
 
     pub(super) fn play_list(&mut self, tracks: Vec<Track>, start: usize) {
@@ -2234,12 +2240,44 @@ impl App {
     }
 
     #[cfg(any(target_os = "ios", target_os = "android"))]
+    fn mobile_shuffle_unplayed(&self) -> bool {
+        self.shuffle_unplayed_albums
+            && matches!(&self.queue_source, Some(crate::model::Target::Album(_)))
+    }
+
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    pub(super) fn has_reshuffle_candidates_mobile(&self) -> bool {
+        !self.jam.active() && self.queue.has_reshuffle_candidates_mobile(self.mobile_shuffle_unplayed())
+    }
+
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    pub(super) fn can_reshuffle_mobile(&self) -> bool {
+        !self.jam.active() && self.queue.can_reshuffle_mobile(self.mobile_shuffle_unplayed())
+    }
+
+    #[cfg(any(target_os = "ios", target_os = "android"))]
     pub(super) fn reshuffle_mobile(&mut self) {
-        if self.jam.active() { return; }
-        let unplayed = self.shuffle_unplayed_albums
-            && matches!(&self.queue_source, Some(crate::model::Target::Album(_)));
-        if self.queue.reshuffle_mobile(unplayed, super::shuffle::mobile_seed()) {
+        if self.jam.active() {
+            self.toast(crate::tr!("mobile-shuffle-jam-note"));
+            return;
+        }
+        if self.queue.mobile_shuffle() == super::queue::MobileShuffle::Off {
+            self.toast(crate::tr!("mobile-shuffle-enable-first"));
+            return;
+        }
+        if !self.can_reshuffle_mobile() {
+            self.toast(crate::tr!("mobile-shuffle-needs-movable"));
+            return;
+        }
+        let unplayed = self.mobile_shuffle_unplayed();
+        let before: Vec<_> = self.queue.entries.iter().map(|e| e.track.id.clone()).collect();
+        if self.queue.reshuffle_mobile(unplayed, super::shuffle::mobile_seed())
+            && before.iter().map(String::as_str).ne(self.queue.entries.iter().map(|e| e.track.id.as_str()))
+        {
             self.mobile_shuffle_changed();
+            self.toast(crate::tr!("mobile-shuffle-reordered"));
+        } else {
+            self.toast(crate::tr!("mobile-shuffle-unchanged"));
         }
     }
 

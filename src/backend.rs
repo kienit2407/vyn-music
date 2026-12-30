@@ -203,6 +203,8 @@ pub enum Req {
     Art {
         key: String,
         url: Option<String>,
+        #[cfg(target_os = "android")]
+        android_media_revision: Option<i64>,
     },
     /// Radio seeded from a track (`seed`, its id); appended to the queue. `song_of`: the
     /// track, when it's a music video to play as its song: the song's radio is asked for.
@@ -1022,6 +1024,8 @@ pub enum Resp {
     Art {
         key: String,
         art: Option<Art>,
+        #[cfg(target_os = "android")]
+        android_media_art: Option<(i64, String, std::sync::Arc<[u8]>)>,
     },
     /// `ask`: the request's (`Req::Radio`).
     Radio {
@@ -2817,7 +2821,13 @@ impl Backend {
                         generation,
                     }
                 }
-                Req::Art { key, url } => {
+                Req::Art {
+                    key, url,
+                    #[cfg(target_os = "android")]
+                    android_media_revision,
+                } => {
+                    #[cfg(target_os = "android")]
+                    let mut android_media_art = None;
                     let fetched = async {
                         #[cfg(any(target_os = "android", target_os = "ios"))]
                         if key.starts_with(crate::downloads::local_import::PREFIX) {
@@ -2829,18 +2839,32 @@ impl Backend {
                         let Some(url) = url else { return Ok(None) };
                         // The backdrop is a 64 px blur; fetch near that, not the 544 px art.
                         let url = model::sized(&url, 2 * crate::art::SIZE);
-                        let bytes = self
-                            .http()
-                            .get(&url)
-                            .send()
-                            .await?
-                            .error_for_status()?
-                            .bytes()
-                            .await?;
-                        anyhow::Ok(Some(
-                            tokio::task::spawn_blocking(move || crate::art::process(&bytes))
-                                .await??,
-                        ))
+                        let response = self.http().get(&url).send().await?.error_for_status()?;
+                        #[cfg(target_os = "android")]
+                        let media_eligible = crate::images::android_public_thumb_url(&url)
+                            && crate::images::android_public_thumb_url(response.url().as_str());
+                        let bytes = response.bytes().await?;
+                        // Reuse only the existing image response, never perform a second
+                        // HTTP request for SystemUI. Retain bounded compressed bytes
+                        // only when the existing art decoder succeeds.
+                        #[cfg(target_os = "android")]
+                        let media_candidate = android_media_revision
+                            .filter(|_| media_eligible && !bytes.is_empty()
+                                && bytes.len() <= crate::images::MEDIA_ART_MAX)
+                            .map(|rev| (rev, url.clone(), std::sync::Arc::<[u8]>::from(bytes.as_ref())));
+                        #[cfg(target_os = "android")]
+                        let cache_candidate = media_candidate.clone();
+                        let art = tokio::task::spawn_blocking(move || {
+                            let art = crate::art::process(&bytes)?;
+                            #[cfg(target_os = "android")]
+                            if let Some((_, url, bytes)) = cache_candidate {
+                                crate::images::android_remember_media_art(&url, &bytes);
+                            }
+                            anyhow::Ok(art)
+                        }).await??;
+                        #[cfg(target_os = "android")]
+                        { android_media_art = media_candidate; }
+                        anyhow::Ok(Some(art))
                     };
                     let art = match fetched.await {
                         Ok(art) => Ok(art),
@@ -2870,7 +2894,11 @@ impl Backend {
                         log::warn!("{what} failed: {e:#}");
                         None
                     });
-                    Resp::Art { key, art }
+                    Resp::Art {
+                        key, art,
+                        #[cfg(target_os = "android")]
+                        android_media_art,
+                    }
                 }
                 Req::Radio {
                     seed,

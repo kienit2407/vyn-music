@@ -89,6 +89,20 @@ jobs:
     needs: validate-tag
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: arm64-v8a
+            target: aarch64-linux-android
+            asset_arch: arm64
+          - abi: armeabi-v7a
+            target: armv7-linux-androideabi
+            asset_arch: armeabi-v7a
+    env:
+      VYN_ANDROID_ABI: ${{ matrix.abi }}
+      VYN_ANDROID_RUST_TARGET: ${{ matrix.target }}
+      VYN_ANDROID_ASSET_ARCH: ${{ matrix.asset_arch }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -99,7 +113,7 @@ jobs:
           set -euo pipefail
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK missing}}"
           "${sdk}/cmdline-tools/latest/bin/sdkmanager" --install 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
-          rustup toolchain install "$VYN_RUST_TOOLCHAIN" --profile minimal --target aarch64-linux-android
+          rustup toolchain install "$VYN_RUST_TOOLCHAIN" --profile minimal --target "$VYN_ANDROID_RUST_TARGET"
       - name: Build and verify aligned release APK (no signing secrets)
         shell: bash
         run: |
@@ -109,7 +123,7 @@ jobs:
           export RUSTUP_TOOLCHAIN="$VYN_RUST_TOOLCHAIN"
           export CARGO_TARGET_DIR="$RUNNER_TEMP/vyn-android-target"
           unset YTM_LASTFM_API_KEY YTM_LASTFM_API_SECRET VYN_GOOGLE_AUTH VYN_GOOGLE_WEB_CLIENT_ID
-          bash mobile/package-android-release.sh "$RUNNER_TEMP/vyn-dist/Vyn-Android-arm64-unsigned-aligned.apk"
+          bash mobile/package-android-release.sh "$RUNNER_TEMP/vyn-dist/Vyn-Android-$VYN_ANDROID_ASSET_ARCH-unsigned-aligned.apk"
       - name: Sign release APK with the permanent release key
         shell: bash
         env:
@@ -130,17 +144,17 @@ jobs:
           dist="$RUNNER_TEMP/vyn-dist"
           "$tools/apksigner" sign --ks "$key" --ks-type PKCS12 --ks-key-alias vyn-release \
             --ks-pass env:VYN_ANDROID_RELEASE_STORE_PASSWORD --key-pass env:VYN_ANDROID_RELEASE_STORE_PASSWORD \
-            --out "$dist/Vyn-Android-arm64-release.apk" "$dist/Vyn-Android-arm64-unsigned-aligned.apk"
-          "$tools/zipalign" -c -P 16 4 "$dist/Vyn-Android-arm64-release.apk"
-          report="$("$tools/apksigner" verify --min-sdk-version 26 --verbose --print-certs "$dist/Vyn-Android-arm64-release.apk")"
+            --out "$dist/Vyn-Android-$VYN_ANDROID_ASSET_ARCH-release.apk" "$dist/Vyn-Android-$VYN_ANDROID_ASSET_ARCH-unsigned-aligned.apk"
+          "$tools/zipalign" -c -P 16 4 "$dist/Vyn-Android-$VYN_ANDROID_ASSET_ARCH-release.apk"
+          report="$("$tools/apksigner" verify --min-sdk-version 26 --verbose --print-certs "$dist/Vyn-Android-$VYN_ANDROID_ASSET_ARCH-release.apk")"
           actual="$(printf '%s\n' "$report" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr 'A-F' 'a-f')"
           expected="$(printf '%s' "$VYN_ANDROID_RELEASE_CERT_SHA256" | tr -d ' :\r\n' | tr 'A-F' 'a-f')"
           [[ "$expected" =~ ^[0-9a-f]{64}$ && "$actual" == "$expected" ]]
           printf '%s\n' 'Release APK signature and pinned certificate: PASS'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: android-arm64-release
-          path: ${{ runner.temp }}/vyn-dist/Vyn-Android-arm64-release.apk
+          name: android-${{ matrix.asset_arch }}-release
+          path: ${{ runner.temp }}/vyn-dist/Vyn-Android-${{ matrix.asset_arch }}-release.apk
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
@@ -162,6 +176,10 @@ jobs:
         with:
           name: android-arm64-release
           path: dist
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: android-armeabi-v7a-release
+          path: dist
       - name: Compute checksums and create GitHub release
         shell: bash
         env:
@@ -170,13 +188,14 @@ jobs:
           set -euo pipefail
           cd dist
           test -s Vyn-Android-arm64-release.apk
+          test -s Vyn-Android-armeabi-v7a-release.apk
           test -s Vyn-iOS-unsigned.ipa
-          sha256sum Vyn-Android-arm64-release.apk Vyn-iOS-unsigned.ipa > SHA256SUMS.txt
+          sha256sum Vyn-Android-arm64-release.apk Vyn-Android-armeabi-v7a-release.apk Vyn-iOS-unsigned.ipa > SHA256SUMS.txt
           python3 ../mobile/make-sidestore-source.py Vyn-iOS-unsigned.ipa "$GITHUB_REF_NAME" SHA256SUMS.txt vyn-sidestore.json
           cat > RELEASE_NOTES.md <<'NOTES'
           Vyn public mobile sideload release, built from the tagged public source.
 
-          - Android: arm64 release APK, signed with Vyn's dedicated release key (Android 8/API 26+).
+          - Android: ARM64 and ARMv7 (32-bit) release APKs, signed with Vyn's dedicated release key (Android 8/API 26+).
           - iOS/iPadOS: unsigned arm64 device IPA (iOS/iPadOS 17+), for self-signing with SideStore.
           - SHA256SUMS.txt lets you verify the downloaded packages.
           - The public packages exclude developer OAuth credentials and the optional configured Google SDK. The connected Google library is not configured in this package.
@@ -193,7 +212,7 @@ jobs:
           # uploaded sizes and digests match the verified runner outputs.
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
             --title "Vyn $GITHUB_REF_NAME" --notes-file RELEASE_NOTES.md \
-            Vyn-Android-arm64-release.apk Vyn-iOS-unsigned.ipa SHA256SUMS.txt vyn-sidestore.json
+            Vyn-Android-arm64-release.apk Vyn-Android-armeabi-v7a-release.apk Vyn-iOS-unsigned.ipa SHA256SUMS.txt vyn-sidestore.json
           release_id="$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json databaseId --jq '.databaseId')"
           [[ "$release_id" =~ ^[0-9]+$ ]]
           gh api "repos/$GITHUB_REPOSITORY/releases/$release_id" > "$RUNNER_TEMP/vyn-release-draft.json"
@@ -201,7 +220,7 @@ jobs:
           import hashlib, json, os, pathlib, sys
           release=json.load(open(sys.argv[1]))
           assert release["draft"] is True and release["tag_name"]==os.environ["GITHUB_REF_NAME"]
-          expected={"Vyn-Android-arm64-release.apk","Vyn-iOS-unsigned.ipa","SHA256SUMS.txt","vyn-sidestore.json"}
+          expected={"Vyn-Android-arm64-release.apk","Vyn-Android-armeabi-v7a-release.apk","Vyn-iOS-unsigned.ipa","SHA256SUMS.txt","vyn-sidestore.json"}
           assets=release["assets"]
           assert len(assets)==len(expected) and {a["name"] for a in assets}==expected
           for a in assets:

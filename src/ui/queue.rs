@@ -374,13 +374,20 @@ impl Queue {
     }
 
     #[cfg(any(test, target_os = "ios", target_os = "android"))]
-    fn mobile_slots(&self, from: usize, unplayed_only: bool) -> Vec<usize> {
-        self.entries.iter().enumerate().skip(from).filter_map(|(i, e)| {
-            let id = &e.track.id;
-            (e.jam.is_none() && !self.mobile_pins.contains(id)
-                && !self.elsewhere.contains(id) && !self.mixed.contains(id)
-                && !(unplayed_only && self.played.contains(id))).then_some(i)
-        }).collect()
+    fn is_mobile_shuffle_slot(&self, e: &Entry, unplayed_only: bool, include_radio: bool) -> bool {
+        let id = &e.track.id;
+        // Desktop Reshuffle distinguishes explicitly queued rows from ordinary
+        // Radio. 'elsewhere' includes both origins, so it is not a manual pin.
+        !e.queued && e.jam.is_none() && !self.mobile_pins.contains(id)
+            && (!self.elsewhere.contains(id) || (include_radio && e.radio))
+            && !self.mixed.contains(id)
+            && !(unplayed_only && self.played.contains(id))
+    }
+
+    #[cfg(any(test, target_os = "ios", target_os = "android"))]
+    fn mobile_slots(&self, from: usize, unplayed_only: bool, include_radio: bool) -> Vec<usize> {
+        self.entries.iter().enumerate().skip(from).filter_map(|(i, e)|
+            self.is_mobile_shuffle_slot(e, unplayed_only, include_radio).then_some(i)).collect()
     }
 
     #[cfg(any(test, target_os = "ios", target_os = "android"))]
@@ -389,8 +396,16 @@ impl Queue {
     }
 
     #[cfg(any(test, target_os = "ios", target_os = "android"))]
-    pub(super) fn can_reshuffle_mobile(&self) -> bool {
-        self.shuffled() && self.mobile_slots(self.mobile_from(), false).len() >= 2
+    pub(super) fn has_reshuffle_candidates_mobile(&self, unplayed_only: bool) -> bool {
+        // The control can be shown even while shuffle is Off, but only if there
+        // are two movable upcoming entries. Stop counting at two (no allocation).
+        self.entries.iter().skip(self.mobile_from())
+            .filter(|e| self.is_mobile_shuffle_slot(e, unplayed_only, true)).take(2).count() == 2
+    }
+
+    #[cfg(any(test, target_os = "ios", target_os = "android"))]
+    pub(super) fn can_reshuffle_mobile(&self, unplayed_only: bool) -> bool {
+        self.shuffled() && self.has_reshuffle_candidates_mobile(unplayed_only)
     }
 
     #[cfg(any(test, target_os = "ios", target_os = "android"))]
@@ -401,7 +416,7 @@ impl Queue {
         if mode != MobileShuffle::Off && self.unshuffled.is_none() {
             self.unshuffled = Some(self.entries.iter().map(|e| e.track.id.clone()).collect());
         }
-        self.reorder_mobile_from(self.mobile_from(), mode, unplayed_only, seed);
+        self.reorder_mobile_from(self.mobile_from(), mode, unplayed_only, true, seed);
         self.mobile_mode = mode;
         if mode == MobileShuffle::Off {
             self.unshuffled = None;
@@ -415,12 +430,12 @@ impl Queue {
     #[cfg(any(test, target_os = "ios", target_os = "android"))]
     pub(super) fn reshuffle_mobile(&mut self, unplayed_only: bool, seed: u64) -> bool {
         let mode = self.mobile_shuffle();
-        mode != MobileShuffle::Off && self.reorder_mobile_from(self.mobile_from(), mode, unplayed_only, seed)
+        mode != MobileShuffle::Off && self.reorder_mobile_from(self.mobile_from(), mode, unplayed_only, true, seed)
     }
 
     #[cfg(any(test, target_os = "ios", target_os = "android"))]
-    fn reorder_mobile_from(&mut self, from: usize, mode: MobileShuffle, unplayed_only: bool, seed: u64) -> bool {
-        let slots = self.mobile_slots(from, unplayed_only);
+    fn reorder_mobile_from(&mut self, from: usize, mode: MobileShuffle, unplayed_only: bool, include_radio: bool, seed: u64) -> bool {
+        let slots = self.mobile_slots(from, unplayed_only, include_radio);
         if slots.len() < 2 {
             return false;
         }
@@ -452,7 +467,8 @@ impl Queue {
     #[cfg(any(test, target_os = "ios", target_os = "android"))]
     pub(super) fn saved_mobile_pins(&self) -> Vec<String> {
         let mut ids: Vec<_> = self.saved_entries().map_or_else(Vec::new, |(kept, _)| {
-            kept.iter().filter(|e| self.mobile_pins.contains(&e.track.id) || self.elsewhere.contains(&e.track.id))
+            kept.iter().filter(|e| self.mobile_pins.contains(&e.track.id)
+                || e.queued || (!e.radio && self.elsewhere.contains(&e.track.id)))
                 .map(|e| e.track.id.clone()).collect()
         });
         ids.sort();
@@ -466,11 +482,15 @@ impl Queue {
             MobileShuffle::Balanced
         } else if self.shuffled() { MobileShuffle::Random } else { MobileShuffle::Off };
         self.mobile_pins = pins.into_iter().filter(|id| self.entries.iter().any(|e| &e.track.id == id)).collect();
-        // Legacy sessions didn't persist pins; anything outside the original order or
-        // marked as mixed is kept fixed. Never refetch or drop those entries.
+        // Preserve explicit saved pins. Older sessions outside the original
+        // order remain conservative, except known ordinary Radio rows whose
+        // provenance was saved separately. Never guess whether a legacy pin
+        // was manually moved, and never refetch or drop any entry.
         if let Some(order) = &self.unshuffled {
             let ids: HashSet<_> = order.iter().collect();
-            self.mobile_pins.extend(self.entries.iter().filter(|e| !ids.contains(&e.track.id)).map(|e| e.track.id.clone()));
+            self.mobile_pins.extend(self.entries.iter()
+                .filter(|e| !ids.contains(&e.track.id) && (!e.radio || e.queued))
+                .map(|e| e.track.id.clone()));
         }
         self.mobile_pins.extend(self.mixed.drain());
     }
@@ -599,7 +619,7 @@ impl Queue {
                 self.entries[..=self.index.unwrap_or(0)].rotate_right(1);
                 self.index = Some(0);
                 self.mobile_mode = mode;
-                self.reorder_mobile_from(1, mode, false, super::shuffle::mobile_seed());
+                self.reorder_mobile_from(1, mode, false, false, super::shuffle::mobile_seed());
             }
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             self.toggle_shuffle();
@@ -1379,7 +1399,7 @@ impl Queue {
                 .map_or(0, |i| i + if was_at_end { 1 } else { 2 })
                 .min(self.entries.len());
             #[cfg(any(target_os = "ios", target_os = "android"))]
-            self.reorder_mobile_from(from, self.mobile_shuffle(), false, super::shuffle::mobile_seed());
+            self.reorder_mobile_from(from, self.mobile_shuffle(), false, false, super::shuffle::mobile_seed());
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             {
                 let (done, rest) = self.entries.split_at_mut(from);
@@ -1483,7 +1503,7 @@ mod tests {
         assert_eq!(q.mobile_shuffle(), MobileShuffle::Off);
         assert!(q.set_mobile_shuffle(MobileShuffle::Random, false, 42));
         assert_eq!(q.mobile_shuffle(), MobileShuffle::Random);
-        assert!(q.can_reshuffle_mobile());
+        assert!(q.can_reshuffle_mobile(false));
         let random = ids(&q).into_iter().map(str::to_owned).collect::<Vec<_>>();
         let mut second = queue(&["history", "current", "a", "b", "c", "d", "e", "f"], 1, Repeat::Off);
         assert!(second.set_mobile_shuffle(MobileShuffle::Random, false, 42));
@@ -1497,7 +1517,7 @@ mod tests {
         assert!(q.set_mobile_shuffle(MobileShuffle::Off, false, 99));
         assert_eq!(ids(&q), orig);
         assert_eq!(q.index, Some(1));
-        assert!(!q.can_reshuffle_mobile());
+        assert!(!q.can_reshuffle_mobile(false));
     }
 
     #[test]
@@ -1571,6 +1591,95 @@ mod tests {
     }
 
     #[test]
+    fn mobile_reshuffle_visibility_is_contextual_even_with_shuffle_off() {
+        use super::MobileShuffle;
+        let mut q = queue(&["current", "a", "b"], 0, Repeat::Off);
+        assert!(q.has_reshuffle_candidates_mobile(false));
+        assert!(!q.can_reshuffle_mobile(false));
+        assert!(q.set_mobile_shuffle(MobileShuffle::Random, false, 5));
+        assert!(q.has_reshuffle_candidates_mobile(false));
+        assert!(q.can_reshuffle_mobile(false));
+        q.played.insert("a".into());
+        assert!(!q.has_reshuffle_candidates_mobile(true));
+
+        let mut radio = queue(&["current"], 0, Repeat::Off);
+        radio.add_radio("current", vec![track("a"), track("b"), track("c")]);
+        assert!(radio.has_reshuffle_candidates_mobile(false));
+        assert!(radio.set_mobile_shuffle(MobileShuffle::Random, false, 5));
+        assert!(radio.has_reshuffle_candidates_mobile(false));
+        assert!(radio.can_reshuffle_mobile(false));
+
+        let mut one = queue(&["current", "a"], 0, Repeat::Off);
+        one.enqueue(track("manual"));
+        assert!(!one.has_reshuffle_candidates_mobile(false));
+    }
+
+    #[test]
+    fn mobile_reshuffle_gate_matches_album_history_and_allows_radio() {
+        use super::MobileShuffle;
+        let mut album = queue(&["current", "a", "b"], 0, Repeat::Off);
+        assert!(album.set_mobile_shuffle(MobileShuffle::Random, false, 3));
+        album.played.insert("a".into());
+        assert!(album.can_reshuffle_mobile(false));
+        assert!(!album.can_reshuffle_mobile(true));
+        assert!(!album.reshuffle_mobile(true, 9));
+
+        let mut radio = queue(&["current"], 0, Repeat::Off);
+        radio.add_radio("current", vec![track("a"), track("b"), track("c")]);
+        assert!(radio.set_mobile_shuffle(MobileShuffle::Random, false, 3));
+        assert!(radio.can_reshuffle_mobile(false));
+        let before = ids(&radio).into_iter().map(str::to_owned).collect::<Vec<_>>();
+        let mut changed = false;
+        for seed in 1..=16 {
+            assert!(radio.reshuffle_mobile(false, seed));
+            if ids(&radio) != before { changed = true; break; }
+        }
+        assert!(changed, "distinct Radio entries can actually reorder");
+        assert_eq!(radio.index, Some(0));
+        let mut got = ids(&radio); got.sort_unstable();
+        assert_eq!(got, ["a", "b", "c", "current"]);
+        assert!(radio.entries[1..].iter().all(|e| e.radio));
+        // A single Radio row does not make the control usable.
+        let mut single = queue(&["current"], 0, Repeat::Off);
+        single.add_radio("current", vec![track("a")]);
+        assert!(!single.has_reshuffle_candidates_mobile(false));
+    }
+
+    #[test]
+    fn mobile_radio_reshuffle_preserves_manual_mixed_and_persisted_pins() {
+        use super::MobileShuffle;
+        let mut q = queue(&["history", "current"], 1, Repeat::Off);
+        q.set_mobile_shuffle(MobileShuffle::Random, false, 11);
+        q.add_radio("current", vec![track("r1"), track("r2"), track("r3"), track("r4")]);
+        q.play_next(track("manual"));
+        // A manually moved Radio row is still pinned on mobile.
+        let moved = q.entries.iter().position(|e| e.track.id == "r1").unwrap();
+        assert!(q.move_track(moved, q.entries.len()));
+        q.mixed.insert("r2".into());
+        let pinned = q.entries.iter().enumerate().filter(|(_, e)| matches!(e.track.id.as_str(), "manual" | "r1" | "r2"))
+            .map(|(i,e)| (i,e.track.id.clone())).collect::<Vec<_>>();
+        // Passive list updates still do not reorder Radio candidates.
+        assert!(q.mobile_slots(q.mobile_from(), false, false).is_empty());
+        assert_eq!(q.mobile_slots(q.mobile_from(), false, true).len(), 2);
+        assert!(q.reshuffle_mobile(false, 6));
+        for (i,id) in &pinned { assert_eq!(&q.entries[*i].track.id, id); }
+        assert_eq!(q.index, Some(1));
+
+        let pins = q.saved_mobile_pins();
+        assert!(pins.contains(&"manual".into()) && pins.contains(&"r1".into()));
+        assert!(!pins.contains(&"r3".into()) && !pins.contains(&"r4".into()));
+        let (tracks,index) = q.saved().unwrap();
+        let mut restored=Queue::new(Repeat::Off);
+        restored.adopt_session(tracks,index,q.saved_order(),q.saved_radio(),q.saved_queued(),q.saved_joined());
+        restored.restore_mixed(q.saved_mixed());
+        restored.restore_mobile_shuffle(q.mobile_shuffle(), pins);
+        assert!(restored.mobile_pins.contains("manual") && restored.mobile_pins.contains("r1")
+            && restored.mobile_pins.contains("r2"));
+        assert!(!restored.mobile_pins.contains("r3") && !restored.mobile_pins.contains("r4"));
+        assert!(restored.has_reshuffle_candidates_mobile(false));
+    }
+
+    #[test]
     fn mobile_short_queues_and_no_eligible_slots_are_safe() {
         use super::MobileShuffle;
         let mut empty = Queue::new(Repeat::Off);
@@ -1579,7 +1688,7 @@ mod tests {
         let mut q = queue(&["only"], 0, Repeat::Off);
         assert!(q.set_mobile_shuffle(MobileShuffle::Random, false, 1));
         q.play_next(track("manual"));
-        assert!(!q.can_reshuffle_mobile());
+        assert!(!q.can_reshuffle_mobile(false));
         assert!(!q.reshuffle_mobile(false, 2));
         assert!(q.set_mobile_shuffle(MobileShuffle::Balanced, false, 3));
         assert!(q.set_mobile_shuffle(MobileShuffle::Off, false, 4));

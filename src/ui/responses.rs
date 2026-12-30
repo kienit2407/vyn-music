@@ -20,6 +20,10 @@ use super::{
 
 impl App {
     pub(super) fn pump(&mut self, ctx: &egui::Context, now: f64) {
+        self.pump_events(ctx, now, false);
+    }
+
+    pub(super) fn pump_events(&mut self, ctx: &egui::Context, now: f64, background: bool) {
         let cover = self.media_cover.lock().unwrap().take();
         // The listed track's art.
         if let Some((id, file)) = cover
@@ -28,7 +32,23 @@ impl App {
         {
             m.set_cover(&file);
         }
+        #[cfg(target_os = "android")]
+        if !background {
+            while let Some(r) = self.background_deferred.pop_front() {
+                self.on_resp(r, now);
+            }
+        }
         while let Ok(r) = self.ch.resp_rx.try_recv() {
+            #[cfg(target_os = "android")]
+            if background && !matches!(&r,
+                Resp::PlayingAs { .. } | Resp::PlayError { .. } | Resp::StagedSong { .. }
+                | Resp::Radio { .. } | Resp::RadioFailed { .. } | Resp::Art { .. })
+            {
+                // Keep in-flight non-playback replies in order for the next visible frame.
+                // Do not run account/library/search work just because a media key fired.
+                self.background_deferred.push_back(r);
+                continue;
+            }
             self.on_resp(r, now);
         }
         while let Ok(ev) = self.ch.audio_rx.try_recv() {
@@ -173,8 +193,10 @@ impl App {
                 }
             }
         }
-        for cmd in self.remote.drain() {
-            self.on_remote(cmd);
+        if !background {
+            for cmd in self.remote.drain() {
+                self.on_remote(cmd);
+            }
         }
         // Playing here (not at a jam host's position): where it's left is noted.
         if self.left_from.is_none()
@@ -208,6 +230,8 @@ impl App {
                 }
             }
         }
+        // Background transport needs existing media responses, not timed browsing actions.
+        if background { return; }
         // Sorted playlists load again when it's time, for their new order. One whose load
         // ended without its first page (it failed) stops waiting, so Sort comes back.
         let mut due = Vec::new();
@@ -912,7 +936,19 @@ impl App {
                     self.lyrics_extras = Some((video_id, source, target, extras));
                 }
             }
-            Resp::Art { key, art } => {
+            Resp::Art {
+                key, art,
+                #[cfg(target_os = "android")]
+                android_media_art,
+            } => {
+                #[cfg(target_os = "android")]
+                if self.current_id() == Some(key.as_str())
+                    && let Some((asked, url, bytes)) = android_media_art
+                    && let Some(media) = &mut self.media
+                {
+                    media.accept_android_artwork(&key, asked, &url, bytes);
+                }
+                // This only updates CPU color state/queues a texture for the next paint.
                 // An older request's failure doesn't take away a cover already showing.
                 let covered = self.art_key.as_deref() == Some(key.as_str()) && !self.art_uncovered;
                 if self.current_id() == Some(key.as_str()) && (art.is_some() || !covered) {

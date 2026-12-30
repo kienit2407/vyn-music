@@ -89,6 +89,8 @@ impl<T> EventLoopExtAndroid for EventLoop<T> {
 
 /// Additional methods on [`ActiveEventLoop`] that are specific to Android.
 pub trait ActiveEventLoopExtAndroid {
+    /// Whether Android has resumed the Activity; independent of surface lifetime.
+    fn is_activity_resumed(&self) -> bool;
     /// Get the [`AndroidApp`] which was used to create this event loop.
     fn android_app(&self) -> &AndroidApp;
 }
@@ -111,6 +113,10 @@ impl WindowExtAndroid for Window {
 }
 
 impl ActiveEventLoopExtAndroid for ActiveEventLoop {
+    fn is_activity_resumed(&self) -> bool {
+        self.p.is_activity_resumed()
+    }
+
     fn android_app(&self) -> &AndroidApp {
         &self.p.app
     }

@@ -417,6 +417,8 @@ impl<'app> GlowWinitApp<'app> {
             let window = glutin.window(ViewportId::ROOT);
             let cc = CreationContext {
                 egui_ctx: integration.egui_ctx.clone(),
+                #[cfg(target_os = "android")]
+                android_background_wake: super::winit_integration::android_background_waker(self.repaint_proxy.lock().clone()),
                 integration_info: integration.frame.info().clone(),
                 storage: integration.frame.storage(),
                 gl: Some(gl),
@@ -466,6 +468,13 @@ impl<'app> GlowWinitApp<'app> {
 }
 
 impl WinitApp for GlowWinitApp<'_> {
+    #[cfg(target_os = "android")]
+    fn android_background_logic(&mut self) {
+        if let Some(running) = &mut self.running {
+            let now = running.integration.beginning.elapsed().as_secs_f64();
+            running.app.android_background_logic(&running.integration.egui_ctx, now);
+        }
+    }
     fn egui_ctx(&self) -> Option<&egui::Context> {
         self.running.as_ref().map(|r| &r.integration.egui_ctx)
     }

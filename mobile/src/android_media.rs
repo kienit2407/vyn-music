@@ -86,17 +86,39 @@ impl MediaControls {
         let local=format!("{}{}",crate::images::FILE_COVER,id);
         if self.art_keys.is_empty(){self.art_keys.push(local);}
         for thumb in thumbs.iter().take(8) {
-            let Ok(url)=url::Url::parse(&thumb.url) else {continue;};
-            if url.scheme()!="https" || !url.username().is_empty() || url.password().is_some()
-                || !url.host_str().is_some_and(|h|h=="i.ytimg.com"||h=="ytimg.com"
-                    ||h.ends_with(".ytimg.com")||h=="googleusercontent.com"
-                    ||h.ends_with(".googleusercontent.com")||h=="ggpht.com"||h.ends_with(".ggpht.com"))
-            {continue;}
+            if !crate::images::android_public_thumb_url(&thumb.url) {continue;}
             for key in std::iter::once(thumb.url.clone())
-                .chain([180,240,360,544,720,960,1200,120,60].into_iter().map(|px|crate::model::sized(&thumb.url,px))) {
-                if self.art_keys.len()<81 && !self.art_keys.contains(&key){self.art_keys.push(key);}
+                .chain([180,240,360,544,720,960,1200,120,60,2*crate::art::SIZE].into_iter().map(|px|crate::model::sized(&thumb.url,px))) {
+                if self.art_keys.len()<89 && !self.art_keys.contains(&key){self.art_keys.push(key);}
             }
         }
+        // The existing accent worker may choose a thumbnail beyond the first
+        // eight. Keep its exact request URL as a single additional known key.
+        if let Some(url) = crate::model::pick(thumbs, 120) {
+            let key = crate::model::sized(&crate::model::sized(url, 544), 2*crate::art::SIZE);
+            if crate::images::android_public_thumb_url(&key) && !self.art_keys.contains(&key) {
+                // Repeated same-track metadata changes must not grow the key set.
+                if self.art_keys.len() >= 90 { self.art_keys.pop(); }
+                self.art_keys.push(key);
+            }
+        }
+    }
+
+    // Reuse the existing background/accent image request. Its revision and exact
+    // known thumbnail must still be current; don't replace higher-res cached art.
+    pub fn artwork_request(&self, id: &str) -> Option<i64> {
+        (self.art.is_none() && !id.is_empty() && self.art_track == id).then_some(self.art_revision)
+    }
+
+    pub fn accept_fetched_art(&mut self, id: &str, asked: i64, url: &str, bytes: Arc<[u8]>) -> bool {
+        if self.art.is_some() || !same_art_request(&self.art_track, self.art_revision, id, asked)
+            || id.is_empty() || !crate::images::android_public_thumb_url(url)
+            || !self.art_keys.iter().any(|key| key == url)
+            || bytes.is_empty() || bytes.len() > crate::images::MEDIA_ART_MAX
+        { return false; }
+        self.art = Some(bytes);
+        self.art_revision = next_art_revision();
+        true
     }
 
     pub fn refresh_artwork(&mut self,wake:Arc<dyn Fn()+Send+Sync>)->bool {

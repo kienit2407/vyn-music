@@ -3,6 +3,9 @@ use std::{path::PathBuf, sync::{Arc,Mutex}, time::{Duration,Instant}};
 
 const API: &str = "https://api.github.com/repos/kienit2407/vyn-music/releases/latest";
 const BASE: &str = "https://github.com/kienit2407/vyn-music/releases";
+#[cfg(all(target_os = "android", target_arch = "arm"))]
+const APK_NAME: &str = "Vyn-Android-armeabi-v7a-release.apk";
+#[cfg(not(all(target_os = "android", target_arch = "arm")))]
 const APK_NAME: &str = "Vyn-Android-arm64-release.apk";
 const IPA_NAME: &str = "Vyn-iOS-unsigned.ipa";
 const MAX_ASSET: u64 = 200*1024*1024;

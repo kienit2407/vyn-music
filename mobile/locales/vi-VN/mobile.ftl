@@ -200,6 +200,10 @@ mobile-shuffle-mode-random = Ngẫu nhiên
 mobile-shuffle-mode-balanced = Cân bằng
 mobile-shuffle-mode-desc = Tắt, Ngẫu nhiên hoặc Cân bằng. Cân bằng xen kẽ nghệ sĩ, album; không thêm bài đề xuất.
 mobile-shuffle-reshuffle = Trộn lại thứ tự
+mobile-shuffle-enable-first = Hãy bật phát ngẫu nhiên trước.
+mobile-shuffle-needs-movable = Cần ít nhất hai bài sắp phát có thể đổi thứ tự.
+mobile-shuffle-reordered = Đã trộn lại thứ tự.
+mobile-shuffle-unchanged = Thứ tự vẫn như cũ.
 mobile-shuffle-jam-note = Không đổi chế độ xáo trộn trong Jam.
 
 mobile-vibe-title = Tốc độ & hiệu ứng
@@ -402,3 +406,8 @@ mobile-update-release-page = Trang phát hành
 mobile-update-install = Cài đặt
 mobile-update-action = Cập nhật
 mobile-update-later = Để sau
+
+mobile-microphone-permission-title = Quyền truy cập micrô
+mobile-microphone-route-changed = Kết nối âm thanh của micrô bị gián đoạn. Hãy thử nhận diện lại.
+mobile-settings-open = Mở Cài đặt
+mobile-microphone-later = Để sau

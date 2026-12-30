@@ -185,10 +185,17 @@ pub fn request() -> bool {
     }
     #[cfg(target_os = "ios")]
     {
+        use std::ffi::{c_char, CString};
         unsafe extern "C" {
-            fn ytm_microphone(generation:u64,done:extern "C" fn(u64,i32));
+            fn ytm_microphone(generation:u64,done:extern "C" fn(u64,i32),
+                title:*const c_char,message:*const c_char,settings:*const c_char,cancel:*const c_char);
         }
-        unsafe { ytm_microphone(generation,done_ios) }
+        let labels = [crate::tr!("mobile-microphone-permission-title"),
+            crate::tr!("mobile-microphone-denied"), crate::tr!("mobile-settings-open"),
+            crate::tr!("mobile-microphone-later")].map(|text| CString::new(text).unwrap_or_default());
+        // Native copies the strings before dispatching onto the main queue.
+        unsafe { ytm_microphone(generation,done_ios,labels[0].as_ptr(),labels[1].as_ptr(),
+            labels[2].as_ptr(),labels[3].as_ptr()) }
     }
     #[cfg(target_os = "android")]
     if crate::android_insets::with_activity(|env, activity| {
@@ -264,7 +271,11 @@ pub fn take(ctx: &egui::Context) -> Option<bool> {
 pub struct Session(std::sync::MutexGuard<'static, ()>);
 #[cfg(target_os = "ios")]
 #[derive(Debug,Clone,Copy)]
-pub enum SessionError {Route,Permission,Setup}
+pub enum SessionError {Route,Permission,Setup,Unsettled}
+#[cfg(target_os = "ios")]
+static RECORDING_ACTIVE:std::sync::atomic::AtomicBool=std::sync::atomic::AtomicBool::new(false);
+#[cfg(target_os = "ios")]
+pub fn recording_active()->bool { RECORDING_ACTIVE.load(Ordering::Acquire) }
 
 #[cfg(target_os = "ios")]
 unsafe extern "C" {
@@ -274,11 +285,18 @@ unsafe extern "C" {
 
 #[cfg(target_os = "ios")]
 impl Session {
-    pub fn begin()->Result<Self,SessionError> {
+    pub fn begin(stop:&std::sync::atomic::AtomicBool)->Result<Option<Self>,SessionError> {
         static LOCK:std::sync::Mutex<()>=std::sync::Mutex::new(());
         let guard=LOCK.lock().map_err(|_|SessionError::Setup)?;
-        Self::ready_result(unsafe{ytm_recording(1)})?;
-        Ok(Self(guard))
+        // A previous capture can still be restoring its route when a new tap
+        // arrives. A canceled waiter must never configure or open the mic.
+        if stop.load(Ordering::Acquire) {return Ok(None);}
+        RECORDING_ACTIVE.store(true,Ordering::Release);
+        if let Err(e)=Self::ready_result(unsafe{ytm_recording(1)}) {
+            RECORDING_ACTIVE.store(false,Ordering::Release);
+            return Err(e);
+        }
+        Ok(Some(Self(guard)))
     }
     fn ready_result(value:i32)->Result<(),SessionError>{
         match value {
@@ -288,17 +306,24 @@ impl Session {
             _=>Err(SessionError::Setup),
         }
     }
-    /// Validate the existing session without changing its category, permission or activation.
-    pub fn check_ready(&self)->Result<(),SessionError>{
-        Self::ready_result(unsafe{ytm_recording_ready()})
+    /// Wait for a real native route quiet period, not an unbounded fixed delay.
+    /// A pending route is 0; permission/setup/no-input remain distinct errors.
+    pub fn wait_ready(&self,stop:&std::sync::atomic::AtomicBool)->Result<bool,SessionError>{
+        let start=Instant::now();
+        loop {
+            if stop.load(Ordering::Acquire){return Ok(false);}
+            let result=unsafe{ytm_recording_ready()};
+            if result!=0 {Self::ready_result(result)?;return Ok(!stop.load(Ordering::Acquire));}
+            if start.elapsed()>=Duration::from_millis(850){return Err(SessionError::Unsettled);}
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 }
 #[cfg(target_os = "ios")]
 impl Drop for Session {
     fn drop(&mut self) {
-        unsafe {
-            ytm_recording(0);
-        }
+        unsafe { ytm_recording(0); }
+        RECORDING_ACTIVE.store(false,Ordering::Release);
     }
 }
 

@@ -37,6 +37,7 @@ const TICK: Duration = Duration::from_millis(50);
 struct IosCaptureStart {
     state: std::sync::atomic::AtomicU8,
     may_retry: bool,
+    accepting: AtomicBool,
 }
 #[cfg(any(target_os = "ios", test))]
 impl IosCaptureStart {
@@ -45,10 +46,11 @@ impl IosCaptureStart {
     const RETRY:u8=2;
     const FAILED:u8=3;
     fn new(may_retry:bool)->Self {
-        Self{state:std::sync::atomic::AtomicU8::new(Self::OPEN),may_retry}
+        Self{state:std::sync::atomic::AtomicU8::new(Self::OPEN),may_retry,accepting:AtomicBool::new(false)}
     }
+    fn enable_audio(&self){self.accepting.store(true,Ordering::Release);}
     fn accept_audio(&self,nonempty:bool)->bool {
-        if !nonempty{return false;}
+        if !nonempty || !self.accepting.load(Ordering::Acquire){return false;}
         matches!(self.state.compare_exchange(Self::OPEN,Self::DELIVERED,Ordering::AcqRel,Ordering::Acquire),
             Ok(_)|Err(Self::DELIVERED))
     }
@@ -57,6 +59,7 @@ impl IosCaptureStart {
             && self.state.compare_exchange(Self::OPEN,Self::RETRY,Ordering::AcqRel,Ordering::Acquire).is_ok()
     }
     fn retry_requested(&self)->bool {self.state.load(Ordering::Acquire)==Self::RETRY}
+    fn failed(&self)->bool {self.state.load(Ordering::Acquire)==Self::FAILED}
     fn fail(&self)->bool {
         // Only the first terminal error owns the stream; an earlier fatal
         // error cannot turn into a retry, nor can abandoned callbacks win.
@@ -75,6 +78,16 @@ fn session_problem(e:crate::microphone::SessionError)->Problem {
         crate::microphone::SessionError::Route=>Problem::NoDevice,
         crate::microphone::SessionError::Permission=>Problem::PermissionDenied,
         crate::microphone::SessionError::Setup=>Problem::Unsupported,
+        crate::microphone::SessionError::Unsettled=>Problem::DeviceChanged,
+    }
+}
+#[cfg(target_os = "ios")]
+fn ios_capture_problem(kind:cpal::ErrorKind,fallback:Problem)->Problem {
+    match kind {
+        cpal::ErrorKind::PermissionDenied=>Problem::PermissionDenied,
+        cpal::ErrorKind::DeviceNotAvailable=>Problem::NoDevice,
+        cpal::ErrorKind::DeviceChanged | cpal::ErrorKind::StreamInvalidated=>Problem::DeviceChanged,
+        _=>fallback,
     }
 }
 #[cfg(any(target_os = "ios",test))]
@@ -93,16 +106,17 @@ fn run(stop: &AtomicBool, tx: &Tx) -> Result<(), Problem> {
     #[cfg(target_os = "ios")]
     {
         if stop.load(Ordering::Acquire){return Ok(());}
-        let session=crate::microphone::Session::begin().map_err(session_problem)?;
+        let Some(session)=crate::microphone::Session::begin(stop).map_err(session_problem)? else{return Ok(());};
+        if !session.wait_ready(stop).map_err(session_problem)? {return Ok(());}
         let startup=std::sync::Arc::new(IosCaptureStart::new(true));
         run_stream(stop,tx,startup.clone())?;
         // run_stream has dropped the invalidated unit, rejecting its old callbacks.
         // Retain the same session transaction: no permission request or playback restart.
-        if startup.retry_requested() && wait_route_settle(stop,Duration::from_millis(150)) {
-            session.check_ready().map_err(|e|{
+        if startup.retry_requested() {
+            if !session.wait_ready(stop).map_err(|e|{
                 log::warn!("recognize: capture stage=route-rebuild-check kind={e:?}");
                 session_problem(e)
-            })?;
+            })? {return Ok(());}
             if stop.load(Ordering::Acquire){return Ok(());}
             log::warn!("recognize: capture stage=route-rebuild attempt=1");
             run_stream(stop,tx,std::sync::Arc::new(IosCaptureStart::new(false)))?;
@@ -142,7 +156,13 @@ fn run_stream(stop: &AtomicBool, tx: &Tx,
     #[cfg(any(target_os = "android", target_os = "ios"))]
     let config = device
         .default_input_config()
-        .map_err(|e| failed(e, Problem::NoDevice))?;
+        .map_err(|e| {
+            #[cfg(target_os = "ios")]
+            let problem=ios_capture_problem(e.kind(),Problem::NoDevice);
+            #[cfg(not(target_os = "ios"))]
+            let problem=Problem::NoDevice;
+            failed(e,problem)
+        })?;
     #[cfg(any(windows, target_os = "macos"))]
     let config = device
         .default_output_config()
@@ -190,15 +210,16 @@ fn run_stream(stop: &AtomicBool, tx: &Tx,
                 }
                 if startup.retry_requested(){return;}
             }
+            #[cfg(target_os = "ios")]
+            if !matches!(e.kind(), Xrun | RealtimeDenied) {
+                if !startup.fail(){return;}
+                log::warn!("recognize: capture stage=input-callback kind={:?} route_change={}",e.kind(),e.message()==Some("Audio route changed"));
+                let _=lost.send(Event::Failed(ios_capture_problem(e.kind(),Problem::DeviceChanged)));
+            }
+            #[cfg(not(target_os = "ios"))]
             if !matches!(e.kind(), Xrun | RealtimeDenied | DeviceChanged) {
-                #[cfg(target_os = "ios")]
-                {
-                    if !startup.fail(){return;}
-                    log::warn!("recognize: capture stage=input-callback kind={:?} route_change={}",e.kind(),e.message()==Some("Audio route changed"));
-                }
-                #[cfg(not(target_os = "ios"))]
                 log::warn!("recognize: capture: {e}");
-                let _ = lost.send(Event::Failed(Problem::DeviceChanged));
+                let _=lost.send(Event::Failed(Problem::DeviceChanged));
             }
         };
         device.build_input_stream(config, audio, err, None)
@@ -214,17 +235,35 @@ fn run_stream(stop: &AtomicBool, tx: &Tx,
         }
     }
     // No permission to record what plays, on macOS.
-    .map_err(|e| failed(e, Problem::Unsupported))?;
+    .map_err(|e| {
+        #[cfg(target_os = "ios")]
+        let problem=ios_capture_problem(e.kind(),Problem::Unsupported);
+        #[cfg(not(target_os = "ios"))]
+        let problem=Problem::Unsupported;
+        failed(e,problem)
+    })?;
     #[cfg(target_os = "ios")]
     if startup.retry_requested() || stop.load(Ordering::Acquire){return Ok(());}
     if let Err(e)=stream.play(){
         #[cfg(target_os = "ios")]
         if startup.retry_requested(){return Ok(());}
-        return Err(failed(e,Problem::Unsupported));
+        #[cfg(target_os = "ios")]
+        let problem=ios_capture_problem(e.kind(),Problem::Unsupported);
+        #[cfg(not(target_os = "ios"))]
+        let problem=Problem::Unsupported;
+        return Err(failed(e,problem));
+    }
+    #[cfg(target_os = "ios")]
+    {
+        // Hold only the startup buffers for a bounded AudioUnit warm-up. A
+        // category notification arriving just after the first buffer can still
+        // trigger one safe rebuild; once data is delivered, never retry.
+        if !wait_route_settle(stop,Duration::from_millis(120)) || startup.retry_requested() || startup.failed() {return Ok(());}
+        startup.enable_audio();
     }
     while !stop.load(Ordering::Relaxed) {
         #[cfg(target_os = "ios")]
-        if startup.retry_requested(){break;}
+        if startup.retry_requested() || startup.failed(){break;}
         std::thread::sleep(TICK);
     }
     Ok(())
@@ -338,6 +377,38 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ios_startup_route_recovery_is_bounded_and_each_run_is_fresh() {
+        let first=IosCaptureStart::new(true);
+        assert!(!first.accept_audio(true)); // warm-up buffers are deliberately discarded
+        assert!(first.route_error(true,Some("Audio route changed")));
+        assert!(first.retry_requested());
+        assert!(!first.fail());
+        first.enable_audio();
+        assert!(!first.accept_audio(true)); // stale input cannot escape rebuilt unit
+        let retry=IosCaptureStart::new(false);
+        assert!(!retry.route_error(true,Some("Audio route changed")));
+        retry.enable_audio();
+        assert!(retry.accept_audio(true));
+        assert!(retry.fail());
+        assert!(!retry.accept_audio(true));
+        let second=IosCaptureStart::new(true);
+        assert!(!second.route_error(false,Some("Audio route changed")));
+        assert!(!second.route_error(true,Some("Audio media services were reset")));
+        second.enable_audio();
+        assert!(second.accept_audio(true));
+        assert!(!second.route_error(true,Some("Audio route changed")));
+        assert!(second.fail());
+        assert!(!second.fail());
+    }
+
+    #[test]
+    fn ios_startup_warmup_cancellation_is_immediate() {
+        let stop=AtomicBool::new(true);
+        assert!(!wait_route_settle(&stop,Duration::from_millis(120)));
+        assert!(wait_route_settle(&AtomicBool::new(false),Duration::ZERO));
+    }
 
     /// Records a second of what plays (silence will do, but not on Windows, where WASAPI
     /// sends nothing for it), and stops when asked. Run alone:

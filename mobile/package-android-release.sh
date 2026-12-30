@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build a public, non-debuggable, optimized and unsigned ARM64 APK from the
+# Build a public, non-debuggable, optimized and unsigned ARM64 or ARMv7 APK from the
 # checked-out repository. Signing is deliberately separate. No device actions.
 set -Eeuo pipefail
 trap 'rc=$?; printf "Android unsigned packaging failed at line %s (exit %s).\n" "$LINENO" "$rc" >&2' ERR
@@ -19,20 +19,33 @@ esac
 tc="$ndk/toolchains/llvm/prebuilt/$host"
 bt="$sdk/build-tools/36.0.0"
 api="$sdk/platforms/android-36/android.jar"
-[[ -f "$mobile/Cargo.toml" && -x "$tc/bin/aarch64-linux-android26-clang" && -f "$api" && -x "$bt/aapt2" ]]
+# Explicit ABI; historical callers retain the default ARM64 behavior.
+abi="${VYN_ANDROID_ABI:-arm64-v8a}"
+case "$abi" in
+  arm64-v8a)
+    target=aarch64-linux-android; clang=aarch64-linux-android26-clang
+    lib_triple=aarch64-linux-android; elf_machine=AArch64; elf_class=ELF64; elf_align=16384 ;;
+  armeabi-v7a)
+    target=armv7-linux-androideabi; clang=armv7a-linux-androideabi26-clang
+    lib_triple=arm-linux-androideabi; elf_machine=ARM; elf_class=ELF32; elf_align=4096 ;;
+  *) echo "Unsupported Android ABI: $abi" >&2; exit 2 ;;
+esac
+upper_target="$(printf '%s' "$target" | tr '[:lower:]-' '[:upper:]_')"
+under_target="${target//-/_}"
+[[ -f "$mobile/Cargo.toml" && -x "$tc/bin/$clang" && -f "$api" && -x "$bt/aapt2" ]]
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$mobile/target}"
-env CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$tc/bin/aarch64-linux-android26-clang" \
-  CC_aarch64-linux-android="$tc/bin/aarch64-linux-android26-clang" \
-  CXX_aarch64-linux-android="$tc/bin/aarch64-linux-android26-clang++" \
-  AR_aarch64-linux-android="$tc/bin/llvm-ar" \
-  RANLIB_aarch64_linux_android="$tc/bin/llvm-ranlib" \
-  cargo build --release --locked --no-default-features --manifest-path "$mobile/Cargo.toml" --target aarch64-linux-android
+env "CARGO_TARGET_${upper_target}_LINKER=$tc/bin/$clang" \
+  "CC_${target}=$tc/bin/$clang" \
+  "CXX_${target}=$tc/bin/$clang++" \
+  "AR_${target}=$tc/bin/llvm-ar" \
+  "RANLIB_${under_target}=$tc/bin/llvm-ranlib" \
+  cargo build --release --locked --no-default-features --manifest-path "$mobile/Cargo.toml" --target "$target"
 stage="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/vyn-android-public.XXXXXXXX")"
 trap 'rm -rf -- "$stage"' EXIT
 umask 077
-mkdir -p "$stage/lib/arm64-v8a" "$stage/res" "$stage/classes"
-cp "$CARGO_TARGET_DIR/aarch64-linux-android/release/libytm_mobile.so" "$stage/lib/arm64-v8a/"
-cp "$tc/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" "$stage/lib/arm64-v8a/"
+mkdir -p "$stage/lib/$abi" "$stage/res" "$stage/classes"
+cp "$CARGO_TARGET_DIR/$target/release/libytm_mobile.so" "$stage/lib/$abi/"
+cp "$tc/sysroot/usr/lib/$lib_triple/libc++_shared.so" "$stage/lib/$abi/"
 cp -R "$mobile/res/." "$stage/res/"
 python3 "$mobile/icon-assets.py" android "$stage/res"
 python3 - "$mobile/AndroidManifest.xml" "$stage/AndroidManifest.xml" <<'PY'
@@ -98,30 +111,31 @@ require_badging() {
 # call it sdkVersion. Both spellings represent the same required minimum API.
 require_badging 'minimum SDK' "^(minSdkVersion|sdkVersion):'26'$"
 require_badging 'target SDK' "^targetSdkVersion:'36'$"
-require_badging 'native ABI' "^native-code: 'arm64-v8a'[[:space:]]*$"
+require_badging 'native ABI' "^native-code: '$abi'[[:space:]]*$"
 if grep -Fxq 'application-debuggable' <<< "$badging"; then
   echo 'Release APK marked debuggable; refusing output' >&2
   exit 2
 fi
-echo 'APK metadata verified: expected version, minimum API26, target API36, ARM64, not debuggable.'
-# Verify each library is really AArch64 and its ELF LOAD segments are at least
-# 16KiB aligned (NDK r28 defaults to flexible page-size support).
-for library in "$stage"/lib/arm64-v8a/*.so; do
+printf "APK metadata verified: expected version, minimum API26, target API36, %s, not debuggable.\n" "$abi"
+# Verify native machine, ELF class and ABI-appropriate LOAD alignment.
+# ZIP storage alignment remains 16KiB for both architectures.
+for library in "$stage"/lib/"$abi"/*.so; do
   elf_header="$("$tc/bin/llvm-readelf" -h "$library")"
-  if ! grep -Eq 'Machine:[[:space:]]+AArch64[[:space:]]*$' <<< "$elf_header"; then
-    echo "ELF ABI verification failed: $(basename "$library") is not AArch64" >&2
+  if ! grep -Eq "Machine:[[:space:]]+$elf_machine[[:space:]]*$" <<< "$elf_header" || ! grep -Eq "Class:[[:space:]]+$elf_class[[:space:]]*$" <<< "$elf_header"; then
+    echo "ELF ABI verification failed: $(basename "$library") is not $elf_class/$elf_machine" >&2
     exit 2
   fi
   "$tc/bin/llvm-readelf" -lW "$library" | python3 -c 'import sys
 loads=[line.split() for line in sys.stdin if line.lstrip().startswith("LOAD ")]
-if not loads or any(int(row[-1], 0) < 16384 for row in loads): raise SystemExit("ELF LOAD alignment below 16KiB: "+sys.argv[1])
-print("ELF ARM64/16KiB verified:",sys.argv[1])' "$(basename "$library")"
+if not loads or any(int(row[-1], 0) < int(sys.argv[2]) for row in loads): raise SystemExit("ELF LOAD alignment below expected: "+sys.argv[1])
+print("ELF LOAD alignment verified:",sys.argv[1],sys.argv[2])' "$(basename "$library")" "$elf_align"
 done
-python3 - "$stage/aligned.apk" <<'PY'
+python3 - "$stage/aligned.apk" "$abi" <<'PY'
 import sys, zipfile
 with zipfile.ZipFile(sys.argv[1]) as z:
     names=set(z.namelist())
-    required={"AndroidManifest.xml","classes.dex","lib/arm64-v8a/libytm_mobile.so","lib/arm64-v8a/libc++_shared.so"}
+    abi=sys.argv[2]
+    required={"AndroidManifest.xml","classes.dex",f"lib/{abi}/libytm_mobile.so",f"lib/{abi}/libc++_shared.so"}
     if not required <= names:
         raise SystemExit("APK required entries missing: "+str(sorted(required-names)))
     if {n for n in names if n.startswith("lib/") and n.endswith(".so")} != {n for n in required if n.endswith(".so")}:
@@ -132,4 +146,4 @@ with zipfile.ZipFile(sys.argv[1]) as z:
 PY
 mv "$stage/aligned.apk" "$out"
 printf '%s\n' "$badging" | grep -E '^(package:|minSdkVersion:|sdkVersion:|targetSdkVersion:|native-code:)'
-printf 'Unsigned, non-debuggable, ARM64/16KiB aligned release APK: %s\n' "$out"
+printf 'Unsigned, non-debuggable, %s/16KiB ZIP aligned release APK: %s\n' "$abi" "$out"

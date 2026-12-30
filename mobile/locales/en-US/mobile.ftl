@@ -219,6 +219,10 @@ mobile-shuffle-mode-random = Random shuffle
 mobile-shuffle-mode-balanced = Balanced shuffle
 mobile-shuffle-mode-desc = Off, Random or Balanced. Balanced separates artists and albums; no suggested songs.
 mobile-shuffle-reshuffle = Reshuffle
+mobile-shuffle-enable-first = Turn on shuffle first.
+mobile-shuffle-needs-movable = At least two movable upcoming songs are needed.
+mobile-shuffle-reordered = Queue reshuffled.
+mobile-shuffle-unchanged = The order stayed the same.
 mobile-shuffle-jam-note = Shuffle modes are unavailable in a Jam.
 
 mobile-vibe-title = Speed & reverb presets
@@ -393,3 +397,7 @@ mobile-lyrics-timing = Sync lyrics
 
 mobile-rating-unknown = Could not determine like status. Try again later.
 mobile-rating-wait = Loading like status. Try again shortly.
+
+mobile-microphone-permission-title = Microphone access
+mobile-microphone-route-changed = The microphone’s audio connection was interrupted. Try recognizing the song again.
+mobile-microphone-later = Not now

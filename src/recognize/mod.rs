@@ -154,16 +154,28 @@ impl Recognizer {
                 if !settle_before_capture(&recording,skip) {return;}
                 capture::record(&recording,&tx)
             });
-        if let Err(e) = spawned {
-            log::warn!("recognize: {e}");
-            self.finish(run, Phase::Failed(Problem::Unsupported));
-            return true;
-        }
+        let capture_thread=match spawned {
+            Ok(thread)=>thread,
+            Err(e)=>{
+                log::warn!("recognize: {e}");
+                self.finish(run,Phase::Failed(Problem::Unsupported));
+                return true;
+            }
+        };
+        #[cfg(not(target_os = "ios"))]
+        drop(capture_thread);
         let (this, api, http, backend) = (self.clone(), rt.api(), rt.http(), rt.clone());
         rt.spawn(async move {
             // The recording ends with this, however it ends.
             let _stop = StopOnDrop(stop.clone());
             let phase = this.listen(run, rx, skip, &stop, &api, &http).await;
+            #[cfg(target_os = "ios")]
+            {
+                // Publish the result only after input has stopped and its
+                // serialized session has restored the previous audio route.
+                stop.store(true,Ordering::Release);
+                let _=tokio::task::spawn_blocking(move || capture_thread.join()).await;
+            }
             this.finish(run, phase);
             backend.wake();
         });
