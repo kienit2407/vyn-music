@@ -1,2 +1,2 @@
 # Verbatim approved plan ends in a blank line. Validate all other whitespace.
-MIGRATION_PLAN.md whitespace=blank-at-eol,space-before-tab
+MIGRATION_PLAN.md whitespace=-blank-at-eof,blank-at-eol,space-before-tab

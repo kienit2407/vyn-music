@@ -1,0 +1,51 @@
+# Phase 0 evidence + phase 1 baseline gate
+
+**Result:** documentation/inventory gate is reproducible against the immutable stable source. **Native baseline and Flutter runtime are NOT verified.** This file separates what was observed from what remains to be measured. No APK/IPA installed, no live account used, no user data touched, no protected/test music or video fetched. No code or public release changed in this milestone.
+
+## Checkpoint identity and reproduction
+
+- Reference repo: [vyn-music](https://github.com/kienit2407/vyn-music). Stable tag `v1.0.3` annotated object `bc20cd0610f08daf9a6f59f25c7d9cdf4259868a` points at `c4d2b3235a829e02ae1ecddc76b78ca999632435`. 1,794 tracked stable paths, no tracked file with mp3/m4a/aac/opus/ogg/wav/flac/mp4/m4v/mov/webm extension in that tag's file-name inventory. Extension check is not a copyright audit.
+- Isolated branch: `migration/flutter-1.1.0`. Commit [01] `41d934ac81efe320eb06ce78be5c65ec447b407a`: byte-identical authorized plan, **69,314 bytes**, SHA-256 `d8e6c3dc78cc74e6877dc272c634062c7cf02a6896a30f9a2e624cc34da9cf08`. Commit [02] `35fb41f47d4fb898970ba7378f73e02f9de66f5c`: six evidence/spec documents, actual local source inventory and selected pinned upstream links. [03] = this validation/report checkpoint; use `git log --format='%h %s' v1.0.3..HEAD` for exact ID (a commit cannot embed its own hash).
+- Reproduce in an isolated branch checkout: `python3 docs/migration/verify_phase0.py`, `git diff --check v1.0.3..HEAD` and `git status --short`. No third-party Python dependencies, network or package manager required. A per-file Git whitespace exemption handles **only** the original plan's final intentional blank line; SHA is mandatory. All other authored files get normal whitespace checks.
+- Source assertions: 13 Page, 9 LibTab, 5 NpTab, 12 Dialog, 5 DeviceAction, 19 SettingsTab (16 visible on mobile), 71 Action. **134** individually line-anchored variants plus feature-flow rows; 7 device detail kinds (Playlist, LegacyImports, Album, Artist, Recap, Cached, Recognized) in `src/ui/mobile/device_library.rs:21`. 78 Req, 79 Resp = 157 legacy adapter candidates, not public API methods. Some shared or conditional source is not a reachable phone feature.
+- Visual inventory: 55 legacy Lucide font declarations + 10 supplementary settings paths; 14 Android launcher aliases, 13 iOS alternates + primary; 5 text families, 30 actual theme JSONs. These numbers are not counts of new Flutter designs or verified runtime icons.
+- Read-only source/metadata checks matched upstream desktop `faef39ac07b8fe8100818aeb38e3605bc995883f`, mobile `db1d36eddd98da333eb61b4390435a7156212cb1`; desktop player toggles Song/Video and desktop secondary PiP **window** exists, native iOS/Android PiP not demonstrated. Follow the scoped decisions in UPSTREAM_PARITY before treating any two implementations as equivalent.
+- Native packaging declarations: Android `dev.ytmrs.mobile`, versionName 1.0.3/versionCode 10003, min API26, target36, ARM64 + ARMv7 release jobs; iOS `dev.ytm-rs.mobile-prototype`, version 1.0.3/build 100.3, minimum 17.0. Existing IPA validator explicitly forbids Frameworks; adapt to a strict allowed/signed framework set when Flutter is added; do not disable validation. New build must preserve existing Android signing identity and correct ABI with ABI/ELF/ZIP validation; fresh QA ID unless actually testing an approved upgrade. Stable release workflow includes checksums and SideStore manifest, distinct from QA execution.
+
+## What has and has not been measured
+
+| Level | Android | iOS / iPadOS | Conclusion |
+|---|---|---|---|
+| Stable source/packaging | native foreground service, launcher/transport/Recents and ARM64/ARMv7 declared | background audio, permission/route handling, alternates, iPad rotations declared | Source-level evidence here; not runtime behavior |
+| Historical related build (not exact 1.0.3 baseline) | prior ARM64 DEV swipe tests 3/3 (playing, paused, immediate); user confirmed earlier J7 ARMv7 DEV install/open. Exact 1.0.3 J7 swipe not proven | prior iPhone DEV 1.0.2 / earlier iPad demonstration; not proof of 1.0.3, new build or every screen | Keep as historical leads, do not reuse as 1.1.0 verification |
+| Stable exact native baseline in this stage | not run | not run | Open, phase 1 **not passed** |
+| Flutter build/install/actual playback | no Flutter host built | no Flutter host built | Not run; no app code changed |
+| Startup / RSS / CPU idle / thermals / battery / frames | no measurements | no measurements | **No performance pass, no estimates substituted** |
+| Audio/visual turnarounds / persisted upgrade / adaptive UI | not run locally | not run locally | Source review only; device and platform evidence required below |
+
+At this checkpoint the independent availability audit found ~1.65 GiB free on Mac, iOS simulators shut down, only a newer Android ARM64 emulator available, no spare equivalent J7/ARMv7 test environment; cloud x86_64, no KVM or Flutter/mobile SDK. Existing historical artifacts are not a reason to erase caches, install on a personal phone or pretend a Linux unit test is an Android run. A separate cloud baseline worker has since installed and verified the exact Rust/Cargo 1.100.1 into an isolated tooling directory (remaining disk ~17.76 GiB). This does not install Flutter/the mobile SDKs or provide native mobile runtime evidence. Direct Linux-only tests, if run later, must be reported by name and scope. Release CI and artifacts below are references; even success does not measure a phone. Preserve user's working checkout/other branch and public stable package.
+
+## Required phase 1 run (all still open here)
+
+1. Isolate package ID/data for routine DEV; for exact release measurements use an isolated simulator/test device or a consented backup/real upgrade slot with no personal data. Record device, OS, RAM, refresh rate, signing/distribution, ABI/build/commit and artifact SHA, thermal state and permission/OAuth configuration. Use **original/local authorized fixture**: fixed duration with markers, synthetic cover A/B, generated silent/local video test pattern, synthetic artist/track IDs and a small timed-text file. Do not fetch third-party protected media.
+2. Cold/warm startup and first usable UI, at least five comparable runs, same fixture and device on old/new; define cold (process stopped, data retained) vs first installation. Instrument frame times (16.67ms at 60Hz; 8.33ms at 120Hz), count over-budget frames per interaction; target <1% on reference device. Record p50/p95 and sample count. Record RSS, idle CPU and battery/thermal before/after repeated cycles, screen-on/brightness and measured duration; no “120Hz” from emulator recordings.
+3. Test physical lock/background media keys Previous/Next/seek, art/theme revision after ≥4 skips; stop/resume, interruptions, Bluetooth reconnect; Android true Recents remove during play/pause/service start: silent, service/session/card gone, no auto-resume from stale callback. Cold reopen state preserved but not unexpectedly playing; Home/lock continue when intended. iOS audio route and repeat mic permission deny/Settings/retry 3×. Capture timestamps, action, actual observed effect and failure logs without metadata/identity leakage.
+4. Drive every route, nested dialog, settings category AND child controls as slices arrive; use immutable fixture before/after screenshots (small phone, notch-free Android, iPhone, iPad mini/large, fold open and split, large text/RTL). Test success/loading/empty/error/offline/cancel/retry. No black Search overlay, touch close never hover-only, fade-in/out and reverse from intermediate frames, actual bounds during resize. New PiP uses permitted fixture and real native entry/restore; simulated mode toggle is not proof.
+5. Test parser/storage against frozen synthetic V1 data, unknown keys, truncated writes, quota/dedup, old prefs/icons/theme, playlists/account separation, imported files and restore/rollback. No unrelated account or protected content. Compare Android ABI and signer on actual upgrade, iOS container/identifier/entitlements and distribution restrictions. Verify native document picker cancellation/no broad library permission.
+6. Preserve a red/green ledger with date, case ID, source commit, fixture ID/hash, device/API/ABI, steps/intended/actual, artifacts, limitations and exact retest. Appium/Mobile Runner discovery by itself is not a screenshot, touch test or performance measurement. Distinguish service-unavailable, hardware-blocked and actual failures. Do not issue release approval from source-only data.
+
+## Gate status
+
+Phase 0 **source/docs only**; conformance script checks inventory counts, linked declarations and pinned plan, not compilation, media legality of third-party services, design quality or parity completeness. Phase 1 is blocked on sufficient storage + safe native test capacity; while blocked, independent analysis and synthetic fixture preparation may continue without marking native gates complete. No public release, no music/clip recording, no production data migration in this checkpoint.
+
+## Published stable package metadata (read-only GitHub API)
+
+[v1.0.3 release](https://github.com/kienit2407/vyn-music/releases/tag/v1.0.3): public, not draft or pre-release, published 2026-12-30 21:24:56 UTC. Advertised artifact bytes and SHA-256, not a local rehash or installation:
+
+| Asset | Bytes | Published SHA-256 |
+|---|---:|---|
+| Vyn-Android-arm64-release.apk | 78,770,999 | `2b5a05adeed2e3b1fe452c671212bbcf883ad22f569ddc925f3de8278735220f` |
+| Vyn-Android-armeabi-v7a-release.apk | 61,707,067 | `3f33d75f7e34974516c42e87c28c3ff33d50a8348daa2fd0cc8eafa1e116ddc8` |
+| Vyn-iOS-unsigned.ipa | 28,805,925 | `68e46fe08bb05fbfec02c39be7066493ce62acd9acba2ef01647bc2e222bd14d` |
+| SHA256SUMS.txt | 285 | `047690d8c2c4f4d365323ae6e3135276b4a6abebf358c1b5ef847daa6f81ed6c` |
+| vyn-sidestore.json | 1,754 | `bb557f9d4b028305bcae880429f2b457cfaac20190a54bfc8ca837f849c8d338` |
