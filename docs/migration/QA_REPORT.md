@@ -49,3 +49,19 @@ Phase 0 **source/docs only**; conformance script checks inventory counts, linked
 | Vyn-iOS-unsigned.ipa | 28,805,925 | `68e46fe08bb05fbfec02c39be7066493ce62acd9acba2ef01647bc2e222bd14d` |
 | SHA256SUMS.txt | 285 | `047690d8c2c4f4d365323ae6e3135276b4a6abebf358c1b5ef847daa6f81ed6c` |
 | vyn-sidestore.json | 1,754 | `bb557f9d4b028305bcae880429f2b457cfaac20190a54bfc8ca837f849c8d338` |
+
+## [04] Reproducible selected-source baseline (Linux only)
+
+Actual independent source harness result: **69 passed, 0 failed, 0 ignored, 0 measured, 0 filtered out** across 20 stable files, Rust 1.100.1 (20ddd0171 2026-11-25), x86_64 host. The harness uses the original files as nested modules (so legacy Rust visibility is preserved), not renamed tests or simulated Android/iOS target flags. Exact source bytes come from the frozen Git object. No full application linkage, output device, bridge, decoder, network service, native SDK or UI exercised. The successful serial run finished in 5.25 seconds; this is test-runtime duration, not app latency or performance.
+
+Reproduce with pinned rustc available on PATH:
+
+```sh
+python3 docs/migration/run_source_baseline.py
+python3 docs/migration/run_source_baseline.py --current  # same module set, migration checkout
+cargo +1.100.1 metadata --manifest-path mobile/Cargo.toml --offline --locked --no-deps --format-version 1
+```
+
+Script prints a SHA-256 for every file and the individual test names; count regressions fail. Stable and current modes intentionally have separate source scopes. The frozen run and the pre-extraction locked metadata command both passed. Manifest metadata with `--no-deps` is not a dependency resolution or compile check. Modules cover EQ, limiter, spectrum, permission-independent media/navigation/gesture policy, safe geometry, locale coverage and diagnostic redaction; they do not verify the native engine or prove playback.
+
+**Phase 1 source subset passed; native/runtime/performance baseline remains OPEN.** Continue reversible pure-code migration only, without upgrading native QA status.
