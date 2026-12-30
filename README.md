@@ -1,49 +1,65 @@
-# Vyn
+<div align="center">
+  <img src="mobile/assets/vyn.png" alt="Vyn app icon" width="108">
+  <h1>Vyn</h1>
+  <p><strong>Your music, in your element.</strong></p>
+  <p>A native music player for iOS and Android, built in Rust.</p>
+  <p>
+    <a href="https://github.com/kienit2407/vyn-music/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/kienit2407/vyn-music?style=flat-square&amp;color=c97d9e"></a>
+    <a href="https://github.com/kienit2407/vyn-music/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/kienit2407/vyn-music?style=flat-square&amp;color=c97d9e"></a>
+    <a href="https://github.com/kienit2407/vyn-music/releases"><img alt="Release downloads" src="https://img.shields.io/github/downloads/kienit2407/vyn-music/total?style=flat-square&amp;color=c97d9e"></a>
+    <img alt="Platforms: iOS and Android" src="https://img.shields.io/badge/platform-iOS%20%7C%20Android-36313d?style=flat-square">
+    <a href="LICENSE"><img alt="License: GPL-3.0-only" src="https://img.shields.io/badge/license-GPL--3.0--only-36313d?style=flat-square"></a>
+  </p>
+  <p><a href="https://kienit2407.github.io/vyn-music/">Website</a> · <a href="https://github.com/kienit2407/vyn-music/releases">Download</a> · <a href="#features">Features</a> · <a href="#installation">Installation</a> · <a href="#building-from-source">Build from source</a> · <a href="https://github.com/kienit2407/vyn-music/issues">Issues</a></p>
+</div>
 
-**Music, in your element.**
-
-A native, Rust-powered music player for iOS and Android. Open directly into
-your music, watch your artwork turn with the record and follow synchronized
-lyrics with a phone-first player.
-
-[Website](https://kienit2407.github.io/vyn-music/) · [Updates](https://github.com/kienit2407/vyn-music) · [Releases](https://github.com/kienit2407/vyn-music/releases) · [Privacy](https://kienit2407.github.io/vyn-music/privacy/) · [Terms](https://kienit2407.github.io/vyn-music/terms/)
+<p align="center">
+  <img src="docs/readme/hero.jpg" alt="Vyn's rotating disc player, timed synthetic karaoke lines and Up next queue, captured in an iOS simulator" width="100%">
+</p>
 
 ## Why Vyn?
 
-- **Fast native startup.** The app opens when ready, without a fixed
-  splash-screen waiting period.
-- **No ads added by Vyn.** External services may have their own advertising
-  and access requirements.
-- **Approximately 63 MB on iOS.** A measured developer iOS Release app bundle was
-  around 63 MB; the public package is built separately, and personal music,
-  cache and other app data are not included.
-  Android package size differs.
-- **Native rendering and audio.** Rust, egui and wgpu, with native iOS and
-  Android integration; not a browser shell for the app UI.
+A phone-first player, drawn natively with Rust, egui and wgpu. Swipe between the record and karaoke, make the interface your own, and keep listening from the mini-player. No browser shell for the app UI, and **no ads added by Vyn**. External services may have their own advertising and access requirements. Vyn opens on iOS when ready, without a fixed splash-screen delay. A measured developer iOS Release app bundle was about 63 MB; the public package is built separately, and personal music, cache and other app data are not included.
 
 ## Features
 
-| | |
-| --- | --- |
-| Song and Karaoke | Rotating artwork, swipeable player tabs, timed lyrics and a floating mini-player. |
-| Your music | Import audio that you own or are authorized to use, listen locally and keep collections separate. |
-| Personal library | Local playlists, recently played songs, recent searches and playlist Find/Sort. |
-| Playback | Queue controls, shuffle modes, repeat, playback speed and sound effects. |
-| Timed lyrics | Import your own LRC or text files and save manually selected lyrics on your device. |
-| Personalization | Preset themes, artwork-based colors, launcher icons and a community theme catalog. |
-| Listening insights | Local listening history and recap. |
-| Updates | Dedicated update settings, official GitHub release metadata, verified Android installer handoff and SideStore on iOS. |
+**Listening**
+- Rotating disc artwork, swipeable Karaoke, a compact mini-player and queue controls.
+- Shuffle modes, repeat, playback speed, equalizer and per-song sound settings.
+- Import your own authorized MP3, AAC or Opus audio; local listening, history and recent searches.
+- Timed lyrics from compatible sources or your own LRC/text files.
 
-## Development status
+**Make it yours**
+- Preset themes, artwork-based colors, alternative app icons and adjustable UI scale.
+- Listening recap and shareable statistics for locally recorded listening.
+- A dedicated app-update screen with GitHub release metadata and native Android/SideStore handoff.
 
-Vyn is an early public mobile sideload release, version 1.0.0. Download packages from [Releases](https://github.com/kienit2407/vyn-music/releases) when available; see the [installation and update guide](docs/install.md). Optional Google sign-in and playlist metadata
-depend on official SDK registration, consent and verification; you must
-configure your own OAuth client. The desktop Link client supports manual
-authenticated LAN pairing, status, pause and volume controls; compatibility
-with a real desktop host still needs end-to-end QA. It does not silently
-synchronize user data or transfer audio.
+<p align="center">
+  <img src="docs/readme/features.jpg" alt="Vyn's local library with synthetic tracks, equalizer settings and listening recap in an iOS simulator" width="100%">
+</p>
+<p align="center"><sub>Actual simulator screenshots from earlier Vyn QA builds using synthetic audio, lyrics and listening data. The released interface may differ.</sub></p>
 
-## Build layout
+## Installation
+
+<p align="center">
+  <a href="https://github.com/kienit2407/vyn-music/releases"><img alt="Download Vyn from GitHub Releases" src="https://img.shields.io/badge/GitHub-Download%20Vyn-c97d9e?style=for-the-badge&amp;logo=github&amp;logoColor=white"></a>
+  <a href="docs/install.md"><img alt="Installation and update guide" src="https://img.shields.io/badge/Install%20%26%20update-Guide-36313d?style=for-the-badge"></a>
+</p>
+
+- **Android 8+ (arm64):** download the signed APK when a public release is available, verify its checksum and follow Android's installer.
+- **iOS/iPadOS 17+:** download the unsigned IPA, sign and install it with SideStore. See the [SideStore steps and refresh guidance](docs/install.md#iphone-and-ipad-iosipados-17-or-newer).
+
+The packages are sideload releases, not App Store or Play Store releases. Follow the [complete installation and update guide](docs/install.md), including signing and data-preservation notes before replacing a development build.
+
+> [!NOTE]
+> Local listening works without an account. Public packages do not include a configured Google OAuth registration. Optional Google sign-in and playlist metadata require your own official SDK registration, consent and verification. Desktop Link compatibility still needs end-to-end QA; it does not silently transfer audio or synchronize data.
+
+## Building from source
+
+<details>
+<summary><strong>Developer setup, native builds, signing and source notes</strong></summary>
+
+### Build layout
 
 - `mobile/Cargo.toml`, `mobile/Cargo.lock`: independent mobile crate
 - `src/`, `assets/`, `locales/`, `vendor/`: shared Rust source/assets copied
@@ -56,7 +72,7 @@ Use Git on a filesystem that preserves the four relative symlinks in
 `mobile/src/`. Cargo regenerates their sibling wrapper .rs files. The
 repository is intentionally not a desktop workspace.
 
-## Prerequisites
+### Prerequisites
 
 Rust toolchain supporting edition 2024 and the applicable Rust targets.
 On macOS, Xcode with the iOS simulator/device SDKs; for Android, Android Studio,
@@ -69,7 +85,7 @@ rustup target add aarch64-apple-ios-sim aarch64-apple-ios aarch64-linux-android
 cargo metadata --locked --no-deps --manifest-path mobile/Cargo.toml
 ```
 
-## iOS simulator
+### iOS simulator
 
 Build and sign a simulator app without installing it:
 
@@ -104,7 +120,7 @@ This script verifies the profile, matching identity, expiration, bundle and
 device; it packages/signs only, without provisioning accounts or installing
 the app.
 
-## Android development APK
+### Android development APK
 
 ```sh
 VYN_PACKAGE_ONLY=1 mobile/run-android.sh
@@ -122,7 +138,7 @@ signed with another key. The APK is a private development/debug artifact,
 not a production Play Store release. Omit package-only only to deliberately
 update a connected authorized Android device.
 
-## Identity and privacy
+### Identity and privacy
 
 The project uses iOS bundle `dev.ytm-rs.mobile-prototype` and Android
 package `dev.ytmrs.mobile` to keep existing registrations and app data
@@ -138,7 +154,7 @@ credentials, keystores, provisioning profiles, generated build outputs, or
 private local QA reports. Any account/API credentials and uploaded branding
 remain separately controlled by the owner.
 
-## Source distribution and test fixtures
+### Source distribution and test fixtures
 
 The source tree contains the mobile code and build scripts, not the deployable
 website (which lives on `gh-pages`), developer signing files, app data,
@@ -149,6 +165,8 @@ rendering code are included; absent theme cover art is handled as an optional
 preview. The specific fixture-dependent tests are not runnable from this
 snapshot without rights-cleared replacements. A normal app build does not
 require them. Use synthetic or properly authorized material for test fixtures.
+
+</details>
 
 ## License and upstream credit
 
@@ -161,3 +179,16 @@ third-party assets retain their respective notices and licenses. This mobile
 distribution is independent of the original desktop application and is not
 affiliated with Google or YouTube.
 
+[Privacy policy](https://kienit2407.github.io/vyn-music/privacy/) · [Terms of service](https://kienit2407.github.io/vyn-music/terms/)
+
+## Star History
+
+<a href="https://www.star-history.com/?repos=kienit2407%2Fvyn-music&amp;type=date&amp;legend=bottom-right">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=kienit2407/vyn-music&amp;type=date&amp;theme=dark&amp;legend=bottom-right">
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=kienit2407/vyn-music&amp;type=date&amp;legend=bottom-right">
+    <img alt="Vyn GitHub Star History chart" src="https://api.star-history.com/chart?repos=kienit2407/vyn-music&amp;type=date&amp;legend=bottom-right">
+  </picture>
+</a>
+
+<sub>Live chart from Star History; a new repository may not have enough star history to display yet.</sub>
