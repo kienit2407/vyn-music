@@ -291,9 +291,13 @@ impl<T: 'static> EventLoop<T> {
                     warn!("TODO: forward onStop notification to application");
                 },
                 MainEvent::Destroy => {
-                    // XXX: maybe exit mainloop to drop things before being
-                    // killed by the OS?
-                    warn!("TODO: forward onDestroy notification to application");
+                    // NativeActivity's onDestroy waits for android_main to
+                    // return. Exit through LoopExiting so eframe saves and
+                    // destroys its state instead of keeping the old task alive.
+                    self.running = false;
+                    IS_RESUMED.store(false, Ordering::Release);
+                    self.window_target().exit();
+                    return;
                 },
                 MainEvent::InsetsChanged { .. } => {
                     // XXX: how to forward this state to applications?

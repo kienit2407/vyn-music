@@ -24,6 +24,10 @@ impl App {
     }
 
     pub(super) fn pump_events(&mut self, ctx: &egui::Context, now: f64, background: bool) {
+        #[cfg(target_os = "android")]
+        if crate::android_media::task_closing() {
+            return;
+        }
         let cover = self.media_cover.lock().unwrap().take();
         // The listed track's art.
         if let Some((id, file)) = cover
@@ -35,10 +39,14 @@ impl App {
         #[cfg(target_os = "android")]
         if !background {
             while let Some(r) = self.background_deferred.pop_front() {
+                #[cfg(target_os = "android")]
+                if crate::android_media::task_closing() { return; }
                 self.on_resp(r, now);
             }
         }
         while let Ok(r) = self.ch.resp_rx.try_recv() {
+            #[cfg(target_os = "android")]
+            if crate::android_media::task_closing() { return; }
             #[cfg(target_os = "android")]
             if background && !matches!(&r,
                 Resp::PlayingAs { .. } | Resp::PlayError { .. } | Resp::StagedSong { .. }
@@ -52,6 +60,8 @@ impl App {
             self.on_resp(r, now);
         }
         while let Ok(ev) = self.ch.audio_rx.try_recv() {
+            #[cfg(target_os = "android")]
+            if crate::android_media::task_closing() { return; }
             match ev {
                 AudioEvent::Started { generation } => self.queue.confirm_playback(generation),
                 #[cfg(any(target_os="ios",target_os="android"))]
@@ -138,6 +148,8 @@ impl App {
             }
         }
         while let Ok(ev) = self.ch.media_rx.try_recv() {
+            #[cfg(target_os = "android")]
+            if crate::android_media::task_closing() { return; }
             match ev {
                 MediaControlEvent::Play | MediaControlEvent::Pause if self.jam.guest() => {
                     self.toggle()

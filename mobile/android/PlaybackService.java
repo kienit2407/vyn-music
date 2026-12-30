@@ -2,6 +2,7 @@ package dev.ytmrs.mobile;
 
 import android.app.*;
 import android.content.Intent;
+import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.media.MediaMetadata;
@@ -12,6 +13,10 @@ import android.os.IBinder;
 /** Rust remains the source of truth for metadata and transport. */
 public final class PlaybackService extends Service {
     static volatile boolean running;
+    // Activity and Service lifecycle callbacks run on the Android main thread.
+    private static PlaybackService instance;
+    private static int pendingForegroundStarts;
+    private static final String FOREGROUND_REQUEST = "foregroundRequest";
     private static final String CHANNEL = "playback";
     private static final int ID = 1;
     private static final int MAX_BYTES = 2 * 1024 * 1024;
@@ -69,25 +74,61 @@ public final class PlaybackService extends Service {
 
     @Override public IBinder onBind(Intent intent) { return null; }
 
-    @Override public void onCreate() {
-        super.onCreate();
+    static void startPlaybackForeground(Context context, Intent update) {
+        pendingForegroundStarts++;
+        try {
+            context.startForegroundService(update.putExtra(FOREGROUND_REQUEST, true));
+        } catch (IllegalStateException | SecurityException unavailable) {
+            pendingForegroundStarts--;
+            android.util.Log.w("Vyn", "Media service start unavailable");
+        }
+    }
+
+    private void makeChannel() {
         getSystemService(NotificationManager.class).createNotificationChannel(
                 new NotificationChannel(CHANNEL, getApplicationInfo().loadLabel(getPackageManager()),
                         NotificationManager.IMPORTANCE_LOW));
+    }
+
+    // A foreground start accepted by the OS before the close must still
+    // meet the foreground-service contract, even if the task has since gone.
+    // Do not expose old track metadata, actions or a MediaSession.
+    private void acknowledgeClosingForegroundStart() {
+        makeChannel();
+        int small = getResources().getIdentifier("ic_stat_vyn","drawable",getPackageName());
+        Notification notification = new Notification.Builder(this, CHANNEL)
+                .setSmallIcon(small != 0 ? small : android.R.drawable.ic_media_play)
+                .setContentTitle(getApplicationInfo().loadLabel(getPackageManager()))
+                .setOnlyAlertOnce(true).setLocalOnly(true).build();
+        try { startForeground(ID, notification); }
+        catch (IllegalStateException | SecurityException unavailable) {
+            android.util.Log.w("Vyn", "Closing media service foreground start unavailable");
+        }
+    }
+
+    @Override public void onCreate() {
+        super.onCreate();
+        instance = this;
+        if (!PlayerActivity.isPlaybackTaskOpen()) return;
+        makeChannel();
         session = new MediaSession(this, CHANNEL);
         session.setCallback(new MediaSession.Callback() {
             @Override public void onPlay() { transport(true); }
             @Override public void onPause() { transport(false); }
-            @Override public void onSkipToNext() { control(3, 0); }
-            @Override public void onSkipToPrevious() { control(4, 0); }
-            @Override public void onSeekTo(long at) { control(5, at); }
+            @Override public void onSkipToNext() { dispatch(3, 0); }
+            @Override public void onSkipToPrevious() { dispatch(4, 0); }
+            @Override public void onSeekTo(long at) { dispatch(5, at); }
         });
         session.setSessionActivity(openPlayer());
         running = true;
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent == null) {
+        boolean foregroundRequest = intent != null && intent.getBooleanExtra(FOREGROUND_REQUEST, false);
+        if (foregroundRequest && pendingForegroundStarts > 0) pendingForegroundStarts--;
+        if (!PlayerActivity.isPlaybackTaskOpen() || session == null || intent == null) {
+            if (foregroundRequest) acknowledgeClosingForegroundStart();
+            dismiss();
             stopSelf(startId);
             return START_NOT_STICKY;
         }
@@ -95,7 +136,7 @@ public final class PlaybackService extends Service {
             if (lastUpdate != null) {
                 int action = intent.getIntExtra("action",0);
                 if (action == 1 || action == 2) transport(action == 1);
-                else if (action == 3 || action == 4) control(action,0);
+                else if (action == 3 || action == 4) dispatch(action,0);
             }
         } else if (intent.hasExtra("playing")) {
             publish(intent);
@@ -103,9 +144,15 @@ public final class PlaybackService extends Service {
         return START_NOT_STICKY;
     }
 
+    // Reject callbacks already queued when the player task was removed.
+    private boolean dispatch(int action, long at) {
+        return PlayerActivity.isPlaybackTaskOpen() && session != null && lastUpdate != null
+                && control(action, at);
+    }
+
     // Only mirror commands acknowledged by the direct Rust audio path.
     private void transport(boolean play) {
-        if (!control(play ? 1 : 2, 0) || lastUpdate == null) return;
+        if (!dispatch(play ? 1 : 2, 0)) return;
         PlaybackState state = session.getController().getPlaybackState();
         if (state == null) return;
         long position = state.getPosition();
@@ -131,6 +178,7 @@ public final class PlaybackService extends Service {
     }
 
     private void publish(Intent intent) {
+        if (!PlayerActivity.isPlaybackTaskOpen() || session == null) return;
         long revision = intent.getLongExtra("artworkRevision",Long.MIN_VALUE);
         if (revision < artworkRevision) return; // older queued track update
         if (revision != artworkRevision) {
@@ -183,12 +231,51 @@ public final class PlaybackService extends Service {
         }
     }
 
-    @Override public void onDestroy() {
+    // A swipe removes the real player task, not the no-history launcher
+    // trampoline. This is independent of Home/lock and normal Service stop.
+    @Override public void onTaskRemoved(Intent rootIntent) {
+        if (rootIntent != null && rootIntent.getComponent() != null
+                && PlayerActivity.class.getName().equals(rootIntent.getComponent().getClassName())) {
+            if (PlayerActivity.closeRemovedPlayerTask(this)) stopForTask(this);
+        }
+        super.onTaskRemoved(rootIntent);
+    }
+
+    static void stopForTask(Context context) {
+        clearArtwork();
+        if (instance != null) instance.dismiss();
+        // Do not cancel a pending accepted foreground start before it can
+        // acknowledge the OS contract; its onStartCommand dismisses and stops.
+        if (pendingForegroundStarts == 0)
+            context.stopService(new Intent(context, PlaybackService.class));
+        context.getSystemService(NotificationManager.class).cancel(ID);
+    }
+
+    private void dismiss() {
         running = false;
         lastUpdate = null;
         artwork = null;
-        if (session != null) { session.setActive(false); session.release(); }
+        if (session != null) {
+            session.setPlaybackState(new PlaybackState.Builder()
+                    .setState(PlaybackState.STATE_STOPPED, 0, 0f).build());
+            session.setActive(false);
+            session.release();
+            session = null;
+        }
+        stopForeground(STOP_FOREGROUND_REMOVE);
         getSystemService(NotificationManager.class).cancel(ID);
+        // Old notification PendingIntents must not resurrect a closed session.
+        for (int action = 1; action <= 4; action++) {
+            PendingIntent pending = PendingIntent.getService(this, action,
+                    new Intent(this, PlaybackService.class).setAction(CONTROL),
+                    PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_NO_CREATE);
+            if (pending != null) pending.cancel();
+        }
+    }
+
+    @Override public void onDestroy() {
+        dismiss();
+        if (instance == this) instance = null;
         super.onDestroy();
     }
 }

@@ -864,6 +864,12 @@ pub struct AudioHandle {
 
 impl AudioHandle {
     pub fn send(&self, cmd: AudioCmd) {
+        #[cfg(target_os = "android")]
+        if crate::android_media::task_closing()
+            && !matches!(&cmd, AudioCmd::Pause | AudioCmd::Stop)
+        {
+            return;
+        }
         let _ = self.tx.send(cmd);
     }
 
@@ -2560,6 +2566,14 @@ fn run(
                 t.min(at.saturating_duration_since(Instant::now()))
             });
         let cmd = rx.recv_timeout(timeout);
+        // A service callback or backend result may already have queued a
+        // command before task removal. Do not let it restart the closed owner.
+        #[cfg(target_os = "android")]
+        if crate::android_media::task_closing()
+            && matches!(&cmd, Ok(cmd) if !matches!(cmd, AudioCmd::Pause | AudioCmd::Stop))
+        {
+            continue;
+        }
         #[cfg(target_os = "ios")]
         let cmd = match cmd {
             Ok(AudioCmd::IosInterruptionBegan) => {

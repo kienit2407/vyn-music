@@ -38,7 +38,7 @@
             android:exported="true"
             android:launchMode="singleTask"
             android:taskAffinity="dev.ytmrs.mobile.player"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density|uiMode|layoutDirection|fontScale"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density|uiMode|locale|layoutDirection|fontScale"
             android:theme="@style/PlayerTheme">
             <meta-data android:name="android.app.lib_name" android:value="ytm_mobile" />
             <intent-filter>

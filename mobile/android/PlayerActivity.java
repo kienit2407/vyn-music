@@ -257,7 +257,50 @@ public final class PlayerActivity extends NativeActivity {
 
     private static native void routeReceived(String url);
 
+    // The native renderer and audio engine belong to the player task, not the
+    // foreground service. Home, lock and surface loss leave this gate open.
+    private static volatile boolean playbackTaskOpen;
+    private static volatile boolean playbackTaskClosing;
+    private static java.lang.ref.WeakReference<PlayerActivity> playbackOwner =
+            new java.lang.ref.WeakReference<>(null);
+    private static native void closeNativeTask();
+
+    static boolean isPlaybackTaskOpen() {
+        return playbackTaskOpen && !playbackTaskClosing;
+    }
+
+    static void closePlaybackTask() {
+        if (playbackTaskClosing) return; // Activity/Service callbacks may arrive in either order
+        playbackTaskClosing = true;
+        playbackTaskOpen = false;
+        closeNativeTask();
+    }
+
+    // A late Service callback must not close a newer, still-present player
+    // task. getAppTasks exposes only this package's own tasks.
+    static boolean closeRemovedPlayerTask(android.content.Context context) {
+        PlayerActivity owner = playbackOwner.get();
+        if (owner != null && !owner.isDestroyed() && !owner.isFinishing()) {
+            int id = owner.getTaskId();
+            try {
+                for (android.app.ActivityManager.AppTask task :
+                        context.getSystemService(android.app.ActivityManager.class).getAppTasks()) {
+                    android.app.ActivityManager.RecentTaskInfo info = task.getTaskInfo();
+                    int present = android.os.Build.VERSION.SDK_INT >= 29 ? info.taskId : info.id;
+                    if (present == id) return false;
+                }
+            } catch (RuntimeException ambiguous) {
+                return false; // ownership could not be established; wait for actual Destroy
+            }
+        }
+        closePlaybackTask();
+        if (owner != null && !owner.isDestroyed() && !owner.isFinishing()) owner.finish();
+        return true;
+    }
+
     @Override protected void onCreate(android.os.Bundle savedInstanceState) {
+        playbackOwner = new java.lang.ref.WeakReference<>(this);
+        playbackTaskOpen = true;
         // Queue the cold-start route before NativeActivity starts the Rust UI.
         deliverRoute(getIntent());
         super.onCreate(savedInstanceState);
@@ -311,11 +354,24 @@ public final class PlayerActivity extends NativeActivity {
     }
 
     @Override protected void onDestroy() {
+        // A native owner actually destroyed cannot keep the audio engine.
+        // Ordinary Home/lock and handled configuration changes never reach here.
+        // Only nonconfiguration teardown (or an explicit removed task) resets
+        // the process; do not kill a pending Android configuration relaunch.
+        boolean resetProcess = playbackTaskClosing || !isChangingConfigurations();
+        closePlaybackTask();
+        PlaybackService.stopForTask(this);
+        if (playbackOwner.get() == this) playbackOwner.clear();
         stopReduceMotionObserver();
         screenAwakeLifecycle(false);
         stopNetworkMonitor();
         if (removeBack != null) { removeBack.run(); removeBack = null; }
-        super.onDestroy();
+        super.onDestroy(); // joins the Rust activity thread after its final save
+        if (resetProcess) {
+            // Native AndroidApp, wake and egui context are process-global.
+            // A removed task must relaunch with fresh native ownership.
+            android.os.Process.killProcess(android.os.Process.myPid());
+        }
     }
 
     private static final int MICROPHONE = 102;
@@ -352,20 +408,30 @@ public final class PlayerActivity extends NativeActivity {
 
     public void playback(String title, String artist, long duration, long position, int state,
                          long artworkRevision, byte[] artwork) {
-        Intent update = new Intent(this, PlaybackService.class);
-        if (state < 0) {
-            PlaybackService.clearArtwork();
-            stopService(update);
-            return;
-        }
-        // Only a revision travels through Binder. The bounded compressed
-        // thumbnail remains process-local and is never fetched by Java.
-        PlaybackService.cacheArtwork(artworkRevision, artwork);
-        update.putExtra("title", title).putExtra("artist", artist).putExtra("duration", duration)
-              .putExtra("position", position).putExtra("playing", state == 1)
-              .putExtra("artworkRevision", artworkRevision);
-        if (state == 1) startForegroundService(update);
-        else if (PlaybackService.running) startService(update);
+        // Rust publishes from its native thread. Recheck and perform all
+        // service starts on the same main-thread queue as task removal.
+        runOnUiThread(() -> {
+            if (!isPlaybackTaskOpen() || isDestroyed() || playbackOwner.get() != this) return;
+            Intent update = new Intent(this, PlaybackService.class);
+            if (state < 0) {
+                PlaybackService.clearArtwork();
+                stopService(update);
+                return;
+            }
+            // Only a revision travels through Binder. The bounded compressed
+            // thumbnail remains process-local and is never fetched by Java.
+            PlaybackService.cacheArtwork(artworkRevision, artwork);
+            update.putExtra("title", title).putExtra("artist", artist).putExtra("duration", duration)
+                  .putExtra("position", position).putExtra("playing", state == 1)
+                  .putExtra("artworkRevision", artworkRevision);
+            if (state == 1) PlaybackService.startPlaybackForeground(this, update);
+            else if (PlaybackService.running) {
+                try { startService(update); }
+                catch (IllegalStateException | SecurityException unavailable) {
+                    android.util.Log.w("Vyn", "Media service update unavailable");
+                }
+            }
+        });
     }
 
     private static String exportType(String path) {

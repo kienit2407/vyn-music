@@ -1,0 +1,99 @@
+name: Vyn Android task removal V2 DEV
+
+on:
+  push:
+    branches:
+      - 'dev/android-task-removal-v2'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vyn-task-removal-v2-dev
+  cancel-in-progress: false
+
+env:
+  VYN_RUST_TOOLCHAIN: '1.100.1'
+  CARGO_INCREMENTAL: '0'
+
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: arm64-v8a
+            target: aarch64-linux-android
+            asset_arch: arm64
+          - abi: armeabi-v7a
+            target: armv7-linux-androideabi
+            asset_arch: armeabi-v7a
+    env:
+      VYN_ANDROID_ABI: ${{ matrix.abi }}
+      VYN_ANDROID_RUST_TARGET: ${{ matrix.target }}
+      VYN_ANDROID_ASSET_ARCH: ${{ matrix.asset_arch }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Prepare Android SDK and Rust toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK missing}}"
+          "${sdk}/cmdline-tools/latest/bin/sdkmanager" --install 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+          rustup toolchain install "$VYN_RUST_TOOLCHAIN" --profile minimal --target "$VYN_ANDROID_RUST_TARGET"
+      - name: Build and verify aligned release APK (no signing secrets)
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK missing}}"
+          export ANDROID_NDK_HOME="$sdk/ndk/28.2.13676358"
+          export RUSTUP_TOOLCHAIN="$VYN_RUST_TOOLCHAIN"
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/vyn-android-target"
+          unset YTM_LASTFM_API_KEY YTM_LASTFM_API_SECRET VYN_GOOGLE_AUTH VYN_GOOGLE_WEB_CLIENT_ID
+          bash mobile/package-android-release.sh "$RUNNER_TEMP/vyn-dist/Vyn-Android-$VYN_ANDROID_ASSET_ARCH-unsigned-aligned.apk"
+      - name: Sign release APK with the permanent release key
+        shell: bash
+        env:
+          VYN_ANDROID_RELEASE_KEYSTORE_B64: ${{ secrets.VYN_ANDROID_RELEASE_KEYSTORE_B64 }}
+          VYN_ANDROID_RELEASE_STORE_PASSWORD: ${{ secrets.VYN_ANDROID_RELEASE_STORE_PASSWORD }}
+          VYN_ANDROID_RELEASE_CERT_SHA256: ${{ secrets.VYN_ANDROID_RELEASE_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          : "${VYN_ANDROID_RELEASE_KEYSTORE_B64:?Configure encrypted release-key secret}"
+          : "${VYN_ANDROID_RELEASE_STORE_PASSWORD:?Configure encrypted release-key password}"
+          : "${VYN_ANDROID_RELEASE_CERT_SHA256:?Configure release certificate fingerprint}"
+          umask 077
+          key="$(mktemp "$RUNNER_TEMP/vyn-release-key.XXXXXXXX")"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$VYN_ANDROID_RELEASE_KEYSTORE_B64" | base64 --decode > "$key"
+          unset VYN_ANDROID_RELEASE_KEYSTORE_B64
+          tools="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK missing}}/build-tools/36.0.0"
+          dist="$RUNNER_TEMP/vyn-dist"
+          "$tools/apksigner" sign --ks "$key" --ks-type PKCS12 --ks-key-alias vyn-release \
+            --ks-pass env:VYN_ANDROID_RELEASE_STORE_PASSWORD --key-pass env:VYN_ANDROID_RELEASE_STORE_PASSWORD \
+            --out "$dist/Vyn-Android-1.0.2-task-removal-$VYN_ANDROID_ASSET_ARCH-DEV.apk" "$dist/Vyn-Android-$VYN_ANDROID_ASSET_ARCH-unsigned-aligned.apk"
+          "$tools/zipalign" -c -P 16 4 "$dist/Vyn-Android-1.0.2-task-removal-$VYN_ANDROID_ASSET_ARCH-DEV.apk"
+          report="$("$tools/apksigner" verify --min-sdk-version 26 --verbose --print-certs "$dist/Vyn-Android-1.0.2-task-removal-$VYN_ANDROID_ASSET_ARCH-DEV.apk")"
+          actual="$(printf '%s\n' "$report" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr 'A-F' 'a-f')"
+          expected="$(printf '%s' "$VYN_ANDROID_RELEASE_CERT_SHA256" | tr -d ' :\r\n' | tr 'A-F' 'a-f')"
+          [[ "$expected" =~ ^[0-9a-f]{64}$ && "$actual" == "$expected" ]]
+          printf '%s\n' 'Release APK signature and pinned certificate: PASS'
+      - name: Write QA checksum
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/vyn-dist"
+          sha256sum "Vyn-Android-1.0.2-task-removal-$VYN_ANDROID_ASSET_ARCH-DEV.apk" > SHA256SUMS.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: vyn-task-removal-v2-${{ matrix.asset_arch }}-dev
+          path: |
+            ${{ runner.temp }}/vyn-dist/Vyn-Android-1.0.2-task-removal-${{ matrix.asset_arch }}-DEV.apk
+            ${{ runner.temp }}/vyn-dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
