@@ -7,3 +7,4 @@ pub mod model;
 pub mod queue;
 pub mod session;
 pub mod shuffle;
+pub mod storage;

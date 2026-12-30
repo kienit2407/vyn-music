@@ -214,3 +214,62 @@ This commit applies the pinned formatter only to that test file (no behavior
 or schema edits), and `cargo +1.100.1 fmt --manifest-path crates/vyn_core/Cargo.toml --all -- --check`
 passed on the recovered clean host. The original app writer remains active;
 native runtime and full Phase 2C still not complete.
+
+## [10] Phase 2C candidate: lossless legacy projection and atomic storage
+
+Added independent `vyn_core::storage` only; it is **not** activated from eframe,
+the legacy app, FRB, or a native service. Actual host still has its existing
+writer. A future owner needs an explicit, tested exclusive handoff.
+
+The legacy outer RON string map is decoded without dropping unknown keys or
+values; malformed input and duplicate keys fail, not default. Typed Session
+projection preserves existing schema; rewriting an old Session with unknown
+top-level/nested future fields is refused rather than losing them. No file
+schema version bump is written in this candidate. Future version migration must
+be explicit and reversible. Input is bounded (64 MiB; larger state is rejected
+without rewriting). Storage errors expose only an operation/category, no
+stored values, file paths, or credentials.
+
+Candidate writer uses a non-cloneable OS advisory lock for cooperating writers,
+and checks original bytes against the current on-disk file before publish.
+No claim of a race-free lock against the old host (which does not honor this
+lease). Files are written in private same-directory temporaries, file-synced,
+then atomically renamed; no unlink-and-recreate fallback. A separate pending
+previous-generation file is durable **before** primary replacement, so a failed
+second save keeps both the current primary and the true previous backup.
+After primary replacement, pending is promoted atomically as the previous
+backup; interruption or promotion failure yields a published-but-recovery-needed
+outcome rather than reporting that an already-published save failed. Distinct
+pending recovery blocks new saves until an explicit finalize/rollback decision.
+Missing primary with an existing backup never silently initializes over old
+state. Explicit rollback preserves a rescue copy and old backup; no automatic
+rollback after parse errors. Directory fsync results are explicit; no mobile
+filesystem/power-loss guarantee inferred from a Linux test.
+
+Actual pinned Cargo results on Linux, all synthetic fixtures in test-owned
+temporary directories:
+
+| Check | Result |
+|---|---|
+| Default core (unit + 8 model + 5 queue + 5 session) | **109/109** (91 + 8 + 5 + 5) |
+| Explicit mobile queue policy | **111/111** (92 + 8 + 6 + 5) |
+| Storage cases included in each run | **14/14** |
+| Existing selected-source baseline | **69/69** |
+| Phase 0 verifier | **21/21** |
+| Pinned formatting, locked metadata/registry integrity | PASS |
+
+Storage cases include actual old RON writer/reader map compatibility, opaque
+unknown values, malformed/duplicate inputs, refusal of unknown nested Session
+data, cooperating single-writer lease, save/reopen with exact previous bytes,
+injected prepublish failure and retry, failed-second-save rollback preservation,
+injected backup-promotion interruption and explicit recovery across reopen,
+missing-primary recovery, symlink refusal and UNIX owner-only file permissions.
+Injected errors are not actual power-loss or Android/iOS tests. New direct
+dependency is the same RON 0.12.3 (integer128 setting) already in old mobile
+lock; all existing mobile registry records unchanged, all 32 standalone
+registry checksums match the old lock. No renderer or network dependencies.
+
+**Review gate:** await independent [10] review. Production activation,
+upgrade/downgrade, old host full native build, device/power-loss durability,
+all Phase 1 native/performance and playback-owner gates remain OPEN. No
+user-data access, real audio/media, external service or public release.
