@@ -7280,7 +7280,7 @@ dependencies = [
 
 [[package]]
 name = "ytm-mobile"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "ab_glyph",
  "anyhow",

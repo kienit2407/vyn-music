@@ -10,6 +10,55 @@ use std::time::{Duration,Instant};
 
 type Handler = Box<dyn Fn(Event) -> bool + Send>;
 static HANDLER: Mutex<Option<Handler>> = Mutex::new(None);
+// The task owns the engine even while OS media controls are disabled. Fence
+// callbacks and pause directly on definitive close, without needing a frame.
+static TASK_CLOSING: AtomicBool = AtomicBool::new(false);
+static TASK_AUDIO: Mutex<Option<crate::audio::AudioHandle>> = Mutex::new(None);
+
+pub fn task_closing() -> bool {
+    TASK_CLOSING.load(Ordering::Acquire)
+}
+
+fn pause_closing_audio(audio: &crate::audio::AudioHandle) {
+    audio.status.wanted_gen.store(u64::MAX, Ordering::Release);
+    audio.send(crate::audio::AudioCmd::Pause);
+}
+
+pub fn register_task_audio(audio: crate::audio::AudioHandle) {
+    if let Ok(mut slot) = TASK_AUDIO.lock() {
+        if task_closing() {
+            pause_closing_audio(&audio);
+        }
+        *slot = Some(audio);
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_ytmrs_mobile_PlayerActivity_closeNativeTask(
+    _: jni::JNIEnv,
+    _: jni::objects::JClass,
+) {
+    TASK_CLOSING.store(true, Ordering::Release);
+    if let Ok(mut handler) = HANDLER.lock() {
+        handler.take();
+    }
+    if let Ok(slot) = TASK_AUDIO.lock()
+        && let Some(audio) = slot.as_ref()
+    {
+        // Fence any in-flight decoder; Pause retains current position for
+        // eframe's final save.
+        pause_closing_audio(audio);
+    }
+}
+
+pub fn finish_task_audio() {
+    if TASK_CLOSING.load(Ordering::Acquire)
+        && let Ok(mut slot) = TASK_AUDIO.lock()
+        && let Some(audio) = slot.take()
+    {
+        audio.send(crate::audio::AudioCmd::Stop);
+    }
+}
 // Monotonic across disable/re-enable of the media controls in this process.
 static ART_REVISION: AtomicI64=AtomicI64::new(1);
 fn next_art_revision()->i64 {ART_REVISION.fetch_add(1,Ordering::Relaxed)}
@@ -55,7 +104,10 @@ impl MediaControls {
         &mut self,
         callback: impl Fn(Event) -> bool + Send + 'static,
     ) -> jni::errors::Result<()> {
-        *HANDLER.lock().unwrap() = Some(Box::new(callback));
+        let mut handler = HANDLER.lock().unwrap();
+        if !TASK_CLOSING.load(Ordering::Acquire) {
+            *handler = Some(Box::new(callback));
+        }
         Ok(())
     }
 
@@ -222,6 +274,9 @@ extern "system" fn Java_dev_ytmrs_mobile_PlaybackService_control(
     action: i32,
     at: i64,
 ) -> jni::sys::jboolean {
+    if TASK_CLOSING.load(Ordering::Acquire) {
+        return 0;
+    }
     let event = match action {
         1 => Event::Play,
         2 => Event::Pause,

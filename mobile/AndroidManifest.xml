@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="dev.ytmrs.mobile"
-    android:versionCode="10002"
-    android:versionName="1.0.2">
+    android:versionCode="10003"
+    android:versionName="1.0.3">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -38,7 +38,7 @@
             android:exported="true"
             android:launchMode="singleTask"
             android:taskAffinity="dev.ytmrs.mobile.player"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density|uiMode|layoutDirection|fontScale"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density|uiMode|locale|layoutDirection|fontScale"
             android:theme="@style/PlayerTheme">
             <meta-data android:name="android.app.lib_name" android:value="ytm_mobile" />
             <intent-filter>

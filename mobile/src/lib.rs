@@ -275,6 +275,7 @@ pub extern "system" fn android_main(app: winit::platform::android::activity::And
     if let Err(error) = eframe::run_native("Vyn", options, Box::new(|cc| boxed(create_app(cc)))) {
         log::error!("mobile app failed: {error}");
     }
+    android_media::finish_task_audio();
 }
 
 /// eframe wants the creation error boxed; the app's own errors are anyhow's.
@@ -336,6 +337,8 @@ fn create_app(cc: &eframe::CreationContext<'_>) -> anyhow::Result<Box<dyn eframe
 
     let (audio_tx, audio_rx) = unbounded();
     let audio = audio::spawn(volume, log_volume, device, audio_tx, wake);
+    #[cfg(target_os = "android")]
+    android_media::register_task_audio(audio.clone());
 
     let data_dir = data_dir();
     let (resp_tx, resp_rx) = unbounded();
@@ -400,6 +403,8 @@ impl eframe::App for MobileApp {
     }
 
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        #[cfg(target_os = "android")]
+        if android_media::task_closing() { return; }
         #[cfg(any(target_os = "android", target_os = "ios"))]
         if let Some(route) = native_links::take() {
             self.inner.open_mobile_route(ctx, route);
@@ -409,10 +414,16 @@ impl eframe::App for MobileApp {
 
     #[cfg(target_os = "android")]
     fn android_background_logic(&mut self, ctx: &egui::Context, now: f64) {
+        if android_media::task_closing() { return; }
         self.inner.android_background_media(ctx, now);
     }
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        #[cfg(target_os = "android")]
+        if android_media::task_closing() {
+            raw.events.clear();
+            return;
+        }
         // Don't send taps through a black launch screen to invisible content.
         if self.splash.active() {
             raw.events.clear();
@@ -443,6 +454,8 @@ impl eframe::App for MobileApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        #[cfg(target_os = "android")]
+        if android_media::task_closing() { return; }
         #[cfg(any(target_os = "android", target_os = "ios"))]
         {
             let visible = !self.splash.active()
