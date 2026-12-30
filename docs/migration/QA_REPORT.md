@@ -203,3 +203,14 @@ The reproducible oracle is `python3 docs/migration/run_session_oracle.py`
 native playback test). No live app data, app.ron, native build or release
 used. The outer storage migration and atomic writer are the next separate
 slice, not a claim of completed Phase 2C.
+
+## [09] Independent Session acceptance and formatting gate
+
+Independent review of exact [08] c3dbd1f3 confirmed **95/95 default,
+97/97 mobile policy** core tests; the actual frozen v1.0.3 wire oracle passed
+**3/3 per configuration**, phase 0 verifier **21/21**. Four long assertions in
+the recovered pre-format Session integration test differed from rustfmt.
+This commit applies the pinned formatter only to that test file (no behavior
+or schema edits), and `cargo +1.100.1 fmt --manifest-path crates/vyn_core/Cargo.toml --all -- --check`
+passed on the recovered clean host. The original app writer remains active;
+native runtime and full Phase 2C still not complete.

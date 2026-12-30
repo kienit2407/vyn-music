@@ -15,12 +15,19 @@ fn defaulted_fields_and_wire_order_match_old_desktop_or_mobile() {
     assert_eq!(session.queue[0].id, "fixture-a");
     assert!(session.playing_as.is_none() && session.unshuffled.is_none());
     assert!(session.mixed.is_empty() && session.queue_manual_rows.is_empty());
-    assert_eq!(session.restore_disposition(false), RestoreDisposition::Paused);
+    assert_eq!(
+        session.restore_disposition(false),
+        RestoreDisposition::Paused
+    );
     let actual = serde_json::to_string(&session).unwrap();
     #[cfg(not(feature = "mobile-queue"))]
-    let expected = format!(r#"{{"queue":[{TRACK}],"index":0,"position_ms":5000,"duration_ms":0,"listened_at":0}}"#);
+    let expected = format!(
+        r#"{{"queue":[{TRACK}],"index":0,"position_ms":5000,"duration_ms":0,"listened_at":0}}"#
+    );
     #[cfg(feature = "mobile-queue")]
-    let expected = format!(r#"{{"queue":[{TRACK}],"index":0,"position_ms":5000,"duration_ms":0,"mobile_closed":false,"listened_at":0,"mobile_shuffle_mode":"Off","mobile_shuffle_pins":[]}}"#);
+    let expected = format!(
+        r#"{{"queue":[{TRACK}],"index":0,"position_ms":5000,"duration_ms":0,"mobile_closed":false,"listened_at":0,"mobile_shuffle_mode":"Off","mobile_shuffle_pins":[]}}"#
+    );
     assert_eq!(actual, expected);
 }
 
@@ -78,11 +85,20 @@ fn malformed_or_missing_required_fields_are_not_silently_defaulted() {
 fn invalid_selection_and_new_explicit_filter_remain_ignored() {
     let mut session: Session = serde_json::from_str(&minimal()).unwrap();
     session.index = 99;
-    assert_eq!(session.restore_disposition(false), RestoreDisposition::Ignore);
+    assert_eq!(
+        session.restore_disposition(false),
+        RestoreDisposition::Ignore
+    );
     session.index = 0;
     session.queue[0].explicit = true;
-    assert_eq!(session.restore_disposition(true), RestoreDisposition::Ignore);
-    assert_eq!(session.restore_disposition(false), RestoreDisposition::Paused);
+    assert_eq!(
+        session.restore_disposition(true),
+        RestoreDisposition::Ignore
+    );
+    assert_eq!(
+        session.restore_disposition(false),
+        RestoreDisposition::Paused
+    );
 }
 
 #[cfg(feature = "mobile-queue")]
@@ -95,7 +111,10 @@ fn dismissed_mobile_session_is_queue_only_never_auto_play() {
     let wire = serde_json::to_string(&session).unwrap();
     let mut back: Session = serde_json::from_str(&wire).unwrap();
     assert!(back.mobile_closed);
-    assert_eq!(back.restore_disposition(false), RestoreDisposition::QueueOnlyClosed);
+    assert_eq!(
+        back.restore_disposition(false),
+        RestoreDisposition::QueueOnlyClosed
+    );
     assert_eq!(back.queue.len(), 1);
     assert_eq!(back.position_ms, 5000);
     back.queue[0].explicit = true;
@@ -111,7 +130,10 @@ fn desktop_ignores_old_mobile_markers_except_unsupported_source_variant() {
     v["mobile_closed"] = json!(true);
     v["mobile_shuffle_mode"] = json!("Balanced");
     let session: Session = serde_json::from_value(v.clone()).unwrap();
-    assert_eq!(session.restore_disposition(false), RestoreDisposition::Paused);
+    assert_eq!(
+        session.restore_disposition(false),
+        RestoreDisposition::Paused
+    );
     let wire = serde_json::to_string(&session).unwrap();
     assert!(!wire.contains("mobile_"));
     v["list"] = json!("MobileFiles");
