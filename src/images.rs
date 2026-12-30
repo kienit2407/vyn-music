@@ -56,7 +56,35 @@ type MediaImageCache = (std::sync::Weak<Mutex<HashMap<String, Entry>>>, std::pat
 #[cfg(target_os = "android")]
 static ANDROID_MEDIA_IMAGES: Mutex<Option<MediaImageCache>> = Mutex::new(None);
 #[cfg(target_os = "android")]
-const MEDIA_ART_MAX: usize = 2 * 1024 * 1024;
+pub(crate) const MEDIA_ART_MAX: usize = 2 * 1024 * 1024;
+
+#[cfg(target_os = "android")]
+pub(crate) fn android_public_thumb_url(raw: &str) -> bool {
+    url::Url::parse(raw).is_ok_and(|url| {
+        url.scheme() == "https" && url.port_or_known_default() == Some(443)
+            && url.username().is_empty() && url.password().is_none()
+            && url.host_str().is_some_and(|h| h == "ytimg.com" || h.ends_with(".ytimg.com")
+                || h == "googleusercontent.com" || h.ends_with(".googleusercontent.com")
+                || h == "ggpht.com" || h.ends_with(".ggpht.com"))
+    })
+}
+
+// Reuse the ordinary compressed thumbnail cache for a successfully decoded
+// accent image. No network request, no independent cache, no overwrite or
+// partial file visible to another reader. Same per-file disk limit as HttpImages.
+#[cfg(target_os = "android")]
+pub(crate) fn android_remember_media_art(url: &str, bytes: &[u8]) {
+    if !android_public_thumb_url(url) || bytes.is_empty() || bytes.len() > DISK_MAX_FILE { return; }
+    let Some((_, dir)) = ANDROID_MEDIA_IMAGES.lock().ok().and_then(|slot| slot.clone()) else { return; };
+    let path = disk_path(&dir, url);
+    if path.exists() { return; }
+    use std::io::Write;
+    if let Ok(mut file) = tempfile::NamedTempFile::new_in(dir) {
+        if file.write_all(bytes).is_ok() {
+            let _ = file.persist_noclobber(path);
+        }
+    }
+}
 
 // A read-only view of the existing image cache. Never call BytesLoader::load:
 // a vanished thumbnail must not cause another request just for SystemUI.
