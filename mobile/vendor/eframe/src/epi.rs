@@ -57,6 +57,10 @@ pub struct CreationContext<'s> {
     /// [`egui::Context::set_visuals_of`] etc.
     pub egui_ctx: egui::Context,
 
+    /// Schedule a coalesced owner-thread logic wake without requiring a render surface.
+    #[cfg(target_os = "android")]
+    pub android_background_wake: std::sync::Arc<dyn Fn() + Send + Sync>,
+
     /// Information about the surrounding environment.
     pub integration_info: IntegrationInfo,
 
@@ -120,6 +124,8 @@ impl CreationContext<'_> {
     pub fn _new_kittest(egui_ctx: egui::Context) -> Self {
         Self {
             egui_ctx,
+            #[cfg(target_os = "android")]
+            android_background_wake: std::sync::Arc::new(|| {}),
             integration_info: IntegrationInfo::mock(),
             storage: None,
             #[cfg(feature = "glow")]
@@ -170,6 +176,10 @@ pub trait App {
     fn logic(&mut self, ctx: &egui::Context, frame: &mut Frame) {
         _ = (ctx, frame);
     }
+
+    /// Android-only event-driven owner-thread background work; no painting or UI input.
+    #[cfg(target_os = "android")]
+    fn android_background_logic(&mut self, _ctx: &egui::Context, _now: f64) {}
 
     /// Called each time the UI needs repainting, which may be many times per second.
     ///

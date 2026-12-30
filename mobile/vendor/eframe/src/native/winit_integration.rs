@@ -75,6 +75,8 @@ pub fn create_egui_context(storage: Option<&dyn crate::Storage>) -> egui::Contex
 /// The custom even `eframe` uses with the [`winit`] event loop.
 #[derive(Debug)]
 pub enum UserEvent {
+    #[cfg(target_os = "android")]
+    AndroidBackgroundWake(Arc<std::sync::atomic::AtomicBool>),
     /// A repaint is requested.
     RequestRepaint {
         /// What to repaint.
@@ -99,7 +101,22 @@ impl From<accesskit_winit::Event> for UserEvent {
     }
 }
 
+#[cfg(target_os = "android")]
+pub fn android_background_waker(proxy: winit::event_loop::EventLoopProxy<UserEvent>) -> Arc<dyn Fn() + Send + Sync> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let queued = Arc::new(AtomicBool::new(false));
+    Arc::new(move || {
+        if !queued.swap(true, Ordering::AcqRel)
+            && proxy.send_event(UserEvent::AndroidBackgroundWake(queued.clone())).is_err()
+        {
+            queued.store(false, Ordering::Release);
+        }
+    })
+}
+
 pub trait WinitApp {
+    #[cfg(target_os = "android")]
+    fn android_background_logic(&mut self);
     fn egui_ctx(&self) -> Option<&egui::Context>;
 
     fn window(&self, window_id: WindowId) -> Option<Arc<Window>>;

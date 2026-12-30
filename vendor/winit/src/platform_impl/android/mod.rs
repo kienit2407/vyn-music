@@ -33,6 +33,7 @@ pub(crate) use crate::cursor::{
 pub(crate) use crate::icon::NoIcon as PlatformIcon;
 
 static HAS_FOCUS: AtomicBool = AtomicBool::new(true);
+static IS_RESUMED: AtomicBool = AtomicBool::new(false);
 
 /// Returns the minimum `Option<Duration>`, taking into account that `None`
 /// equates to an infinite timeout, not a zero timeout (so can't just use
@@ -272,6 +273,8 @@ impl<T: 'static> EventLoop<T> {
                 MainEvent::Resume { .. } => {
                     debug!("App Resumed - is running");
                     self.running = true;
+                    IS_RESUMED.store(true, Ordering::Release);
+                    pending_redraw = true;
                 },
                 MainEvent::SaveState { .. } => {
                     // XXX: how to forward this state to applications?
@@ -281,6 +284,7 @@ impl<T: 'static> EventLoop<T> {
                 MainEvent::Pause => {
                     debug!("App Paused - stopped running");
                     self.running = false;
+                    IS_RESUMED.store(false, Ordering::Release);
                 },
                 MainEvent::Stop => {
                     // XXX: how to forward this state to applications?
@@ -549,7 +553,7 @@ impl<T: 'static> EventLoop<T> {
         self.pending_redraw |= self.redraw_flag.get_and_reset();
 
         timeout =
-            if self.running && (self.pending_redraw || self.user_events_receiver.has_incoming()) {
+            if self.user_events_receiver.has_incoming() || (self.running && self.pending_redraw) {
                 // If we already have work to do then we don't want to block on the next poll
                 Some(Duration::ZERO)
             } else {
@@ -577,11 +581,20 @@ impl<T: 'static> EventLoop<T> {
                     //
                     // For now, user_events and redraw_requests are the only reasons to expect
                     // a wake up here so we can ignore the wake up if there are no events/requests.
-                    // We also ignore wake ups while suspended.
+                    // Explicit user events must reach the owner even without a surface.
+                    // A paused activity still never draws a frame.
                     self.pending_redraw |= self.redraw_flag.get_and_reset();
-                    if !self.running
-                        || (!self.pending_redraw && !self.user_events_receiver.has_incoming())
+                    if !self.user_events_receiver.has_incoming()
+                        && (!self.running || !self.pending_redraw)
                     {
+                        return;
+                    }
+                    if !self.running {
+                        // No input processing or redraw on a paused user-event wake.
+                        while let Ok(event) = self.user_events_receiver.try_recv() {
+                            callback(crate::event::Event::UserEvent(event), self.window_target());
+                        }
+                        callback(event::Event::AboutToWait, self.window_target());
                         return;
                     }
                 },
@@ -660,6 +673,10 @@ pub struct ActiveEventLoop {
 }
 
 impl ActiveEventLoop {
+    pub(crate) fn is_activity_resumed(&self) -> bool {
+        IS_RESUMED.load(Ordering::Acquire)
+    }
+
     pub fn primary_monitor(&self) -> Option<MonitorHandle> {
         Some(MonitorHandle::new(self.app.clone()))
     }

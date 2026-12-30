@@ -302,7 +302,13 @@ fn create_app(cc: &eframe::CreationContext<'_>) -> anyhow::Result<Box<dyn eframe
     native_links::listen(&ctx);
     #[cfg(any(target_os = "android", target_os = "ios"))]
     network_path::listen(&ctx);
+    #[cfg(target_os = "android")]
+    static BACKGROUND_WAKE: OnceLock<std::sync::Arc<dyn Fn() + Send + Sync>> = OnceLock::new();
+    #[cfg(target_os = "android")]
+    let _ = BACKGROUND_WAKE.set(cc.android_background_wake.clone());
     let wake = || {
+        #[cfg(target_os = "android")]
+        if let Some(wake) = BACKGROUND_WAKE.get() { wake(); }
         if let Some(c) = CTX.get() {
             c.request_repaint();
         }
@@ -399,6 +405,11 @@ impl eframe::App for MobileApp {
             self.inner.open_mobile_route(ctx, route);
         }
         self.inner.logic(ctx, frame);
+    }
+
+    #[cfg(target_os = "android")]
+    fn android_background_logic(&mut self, ctx: &egui::Context, now: f64) {
+        self.inner.android_background_media(ctx, now);
     }
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
