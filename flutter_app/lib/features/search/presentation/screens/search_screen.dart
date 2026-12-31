@@ -32,11 +32,13 @@ class SearchScreen extends ConsumerStatefulWidget {
     this.onOpenAlbum,
     this.onOpenArtist,
     this.onOpenPlaylist,
+    this.onOpenRecognize,
   });
 
   final ValueChanged<String>? onOpenAlbum;
   final ValueChanged<String>? onOpenArtist;
   final ValueChanged<String>? onOpenPlaylist;
+  final VoidCallback? onOpenRecognize;
 
   @override
   ConsumerState<SearchScreen> createState() => _SearchScreenState();
@@ -248,12 +250,63 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      'Search',
-                      key: const Key('tab-search'),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.typography.pageTitle,
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Search',
+                            key: const Key('tab-search'),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.typography.pageTitle,
+                          ),
+                        ),
+                        if (widget.onOpenRecognize != null)
+                          VynPressable(
+                            key: const Key('search-recognize-btn'),
+                            semanticLabel: 'Recognize music',
+                            borderRadius: 999,
+                            onPressed: widget.onOpenRecognize,
+                            child: ExcludeSemantics(
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: theme.colors.surfaceElevated,
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(
+                                    color: theme.colors.divider,
+                                    width: theme.highContrast ? 1.5 : 1.0,
+                                  ),
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 8,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      VynIcon.id(
+                                        VynIconId.micVocal,
+                                        size: 18,
+                                        color: theme.colors.accent,
+                                        excludeFromSemantics: true,
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        'Recognize',
+                                        style: theme.typography.caption
+                                            .copyWith(
+                                              color: theme.colors.textPrimary,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                     const SizedBox(height: 12),
                     TapRegion(

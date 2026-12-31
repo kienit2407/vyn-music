@@ -20,6 +20,7 @@ import '../../features/player/presentation/screens/now_playing_screen.dart';
 import '../../features/player/presentation/widgets/vyn_expandable_player_host.dart';
 import '../../features/player/presentation/widgets/vyn_mini_player.dart';
 import '../../features/queue/presentation/widgets/vyn_queue_pane.dart';
+import '../../features/recognition/presentation/screens/recognition_screen.dart';
 import '../../features/search/presentation/screens/search_screen.dart';
 import '../../features/settings/presentation/screens/settings_screen.dart';
 
@@ -38,6 +39,7 @@ abstract final class AppRoutes {
   static const String nowPlaying = '/now-playing';
   static const String audioDsp = '/audio';
   static const String queue = '/queue';
+  static const String recognize = '/recognize';
   static const String settings = '/settings';
   static const String albumPath = '/album/:id';
   static const String artistPath = '/artist/:id';
@@ -81,6 +83,7 @@ abstract final class AppRoutes {
         'now-playing' => nowPlaying,
         'audio' => audioDsp,
         'queue' => queue,
+        'recognize' => recognize,
         'settings' => settings,
         _ => home,
       };
@@ -106,6 +109,7 @@ abstract final class AppRoutes {
       nowPlaying ||
       audioDsp ||
       queue ||
+      recognize ||
       settings => path,
       _ => home,
     };
@@ -218,6 +222,8 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.home}) {
                         GoRouter.of(context).push(AppRoutes.artist(id)),
                     onOpenPlaylist: (id) =>
                         GoRouter.of(context).push(AppRoutes.playlist(id)),
+                    onOpenRecognize: () =>
+                        GoRouter.of(context).push(AppRoutes.recognize),
                   ),
                 ),
               ),
@@ -422,6 +428,25 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.home}) {
                 router.go(AppRoutes.library);
               }
             },
+            onOpenRecognize: () =>
+                GoRouter.of(context).push(AppRoutes.recognize),
+          ),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.recognize,
+        pageBuilder: (context, state) => NoTransitionPage(
+          child: RecognitionScreen(
+            onBack: () {
+              final router = GoRouter.of(context);
+              if (router.canPop()) {
+                router.pop();
+              } else {
+                router.go(AppRoutes.home);
+              }
+            },
+            onOpenHistory: () =>
+                GoRouter.of(context).push(AppRoutes.libraryRecognized),
           ),
         ),
       ),

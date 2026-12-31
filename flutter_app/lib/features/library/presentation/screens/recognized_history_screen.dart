@@ -18,9 +18,11 @@ class RecognizedHistoryScreen extends ConsumerWidget {
   const RecognizedHistoryScreen({
     super.key,
     required this.onBack,
+    this.onOpenRecognize,
   });
 
   final VoidCallback onBack;
+  final VoidCallback? onOpenRecognize;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -84,6 +86,21 @@ class RecognizedHistoryScreen extends ConsumerWidget {
                               style: theme.typography.sectionTitle,
                             ),
                           ),
+                          if (onOpenRecognize != null)
+                            VynPressable(
+                              key: const Key('recognized-open-recognize-btn'),
+                              semanticLabel: 'Recognize music with microphone',
+                              borderRadius: 999,
+                              onPressed: onOpenRecognize,
+                              child: ExcludeSemantics(
+                                child: VynIcon.id(
+                                  VynIconId.micVocal,
+                                  size: 20,
+                                  color: theme.colors.accent,
+                                  excludeFromSemantics: true,
+                                ),
+                              ),
+                            ),
                           if (state.recognizedHistory.isNotEmpty)
                             VynPressable(
                               key: const Key('recognized-clear-all-btn'),

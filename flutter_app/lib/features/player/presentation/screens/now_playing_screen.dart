@@ -6,6 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/providers/core_providers.dart';
 import '../../../../design_system/design_system.dart';
+import '../../../casting/domain/entities/output_device_entities.dart';
+import '../../../casting/presentation/providers/output_device_providers.dart';
+import '../../../casting/presentation/widgets/vyn_output_device_sheet.dart';
 import '../../domain/entities/advanced_player_entities.dart';
 import '../../domain/entities/playback_state.dart';
 import '../providers/advanced_player_providers.dart';
@@ -70,6 +73,7 @@ class NowPlayingScreen extends ConsumerStatefulWidget {
 
 class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
   bool _toolsOpen = false;
+  bool _outputOpen = false;
 
   @override
   Widget build(BuildContext context) {
@@ -390,6 +394,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                       children: [
                         if (adv.canSwitchToVideo) const VynSongVideoSwitch(),
                         _buildToolsToggleButton(theme),
+                        _buildOutputToggleButton(theme),
                       ],
                     ),
                     const SizedBox(height: 10),
@@ -401,6 +406,11 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                       VynPlaybackToolsPanel(
                         onClose: () => setState(() => _toolsOpen = false),
                         onOpenAudioDsp: widget.onOpenAudioDsp,
+                      ),
+                      const SizedBox(height: 12),
+                    ] else if (_outputOpen) ...[
+                      VynOutputDevicePanel(
+                        onClose: () => setState(() => _outputOpen = false),
                       ),
                       const SizedBox(height: 12),
                     ],
@@ -512,6 +522,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                 children: [
                   if (adv.canSwitchToVideo) const VynSongVideoSwitch(),
                   _buildToolsToggleButton(theme),
+                  _buildOutputToggleButton(theme),
                 ],
               ),
               const SizedBox(height: 10),
@@ -523,6 +534,11 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                 VynPlaybackToolsPanel(
                   onClose: () => setState(() => _toolsOpen = false),
                   onOpenAudioDsp: widget.onOpenAudioDsp,
+                ),
+                const SizedBox(height: 12),
+              ] else if (_outputOpen) ...[
+                VynOutputDevicePanel(
+                  onClose: () => setState(() => _outputOpen = false),
                 ),
                 const SizedBox(height: 12),
               ],
@@ -590,6 +606,83 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
     );
   }
 
+  Widget _buildOutputToggleButton(VynThemeData theme) {
+    final output = ref.watch(outputDeviceControllerProvider);
+    final active = output.activeDevice;
+    final isRemote = output.isCastingRemotely;
+    final iconId = switch (active?.protocol) {
+      OutputProtocol.airPlay => VynIconId.airplay,
+      OutputProtocol.chromecast ||
+      OutputProtocol.dlna ||
+      OutputProtocol.fCast => VynIconId.cast,
+      _ => VynIconId.monitorSpeaker,
+    };
+    final activeHighlight = _outputOpen || isRemote;
+
+    return VynPressable(
+      key: const Key('now-playing-output-toggle'),
+      selected: activeHighlight,
+      semanticLabel: _outputOpen
+          ? 'Close output devices'
+          : (isRemote && active != null
+                ? 'Output devices, casting to ${active.name}'
+                : 'Open output devices and casting'),
+      borderRadius: 999.0,
+      onPressed: () => setState(() {
+        _outputOpen = !_outputOpen;
+        if (_outputOpen) _toolsOpen = false;
+      }),
+      child: ExcludeSemantics(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: activeHighlight
+                ? theme.colors.surfaceElevated
+                : theme.colors.surface,
+            borderRadius: BorderRadius.circular(999.0),
+            border: Border.all(
+              color: activeHighlight
+                  ? (theme.highContrast
+                        ? theme.colors.textPrimary
+                        : theme.colors.accent)
+                  : theme.colors.divider,
+              width: (activeHighlight || theme.highContrast) ? 1.5 : 1.0,
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                VynIcon.id(
+                  iconId,
+                  size: 16,
+                  color: activeHighlight
+                      ? (theme.highContrast
+                            ? theme.colors.textPrimary
+                            : theme.colors.accent)
+                      : theme.colors.textPrimary,
+                  excludeFromSemantics: true,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  isRemote && active != null ? active.name : 'Devices',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.typography.caption.copyWith(
+                    color: theme.colors.textPrimary,
+                    fontWeight: activeHighlight
+                        ? FontWeight.w600
+                        : FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildToolsToggleButton(VynThemeData theme) {
     return VynPressable(
       key: const Key('now-playing-tools-toggle'),
@@ -598,7 +691,10 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
           ? 'Close playback tools'
           : 'Open playback tools',
       borderRadius: 999.0,
-      onPressed: () => setState(() => _toolsOpen = !_toolsOpen),
+      onPressed: () => setState(() {
+        _toolsOpen = !_toolsOpen;
+        if (_toolsOpen) _outputOpen = false;
+      }),
       child: ExcludeSemantics(
         child: DecoratedBox(
           decoration: BoxDecoration(
