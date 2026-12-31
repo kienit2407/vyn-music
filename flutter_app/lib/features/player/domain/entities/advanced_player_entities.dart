@@ -168,6 +168,7 @@ class AdvancedPlaybackStateEntity {
     this.crossfadeSeconds = 0,
     this.qualityPreference = AudioQualityPreference.auto,
     this.meteredDataSaver = false,
+    this.keepScreenOn = false,
     this.hideSecondaryMetadata = false,
     this.statusNotice,
     this.errorMessage,
@@ -194,6 +195,9 @@ class AdvancedPlaybackStateEntity {
   final int crossfadeSeconds;
   final AudioQualityPreference qualityPreference;
   final bool meteredDataSaver;
+
+  /// Keep the screen awake during playback (`SettingsTab::Playback`).
+  final bool keepScreenOn;
 
   /// Optional Now Playing clutter reduction (`MIGRATION_PLAN.md` §10.2).
   final bool hideSecondaryMetadata;
@@ -239,6 +243,7 @@ class AdvancedPlaybackStateEntity {
     int? crossfadeSeconds,
     AudioQualityPreference? qualityPreference,
     bool? meteredDataSaver,
+    bool? keepScreenOn,
     bool? hideSecondaryMetadata,
     String? statusNotice,
     bool clearStatusNotice = false,
@@ -271,6 +276,7 @@ class AdvancedPlaybackStateEntity {
       ),
       qualityPreference: qualityPreference ?? this.qualityPreference,
       meteredDataSaver: meteredDataSaver ?? this.meteredDataSaver,
+      keepScreenOn: keepScreenOn ?? this.keepScreenOn,
       hideSecondaryMetadata:
           hideSecondaryMetadata ?? this.hideSecondaryMetadata,
       statusNotice: clearStatusNotice
@@ -302,6 +308,7 @@ class AdvancedPlaybackStateEntity {
           other.crossfadeSeconds == crossfadeSeconds &&
           other.qualityPreference == qualityPreference &&
           other.meteredDataSaver == meteredDataSaver &&
+          other.keepScreenOn == keepScreenOn &&
           other.hideSecondaryMetadata == hideSecondaryMetadata &&
           other.statusNotice == statusNotice &&
           other.errorMessage == errorMessage;
@@ -324,6 +331,7 @@ class AdvancedPlaybackStateEntity {
     crossfadeSeconds,
     qualityPreference,
     meteredDataSaver,
+    keepScreenOn,
     hideSecondaryMetadata,
     statusNotice,
     errorMessage,

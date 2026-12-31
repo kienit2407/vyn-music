@@ -906,3 +906,59 @@ Android (`PictureInPictureParams` / Activity channel) & iOS (`AVPictureInPicture
 host channels, real Rust DSP/EQ audio-graph engine hooks, OS hardware audio-route change listeners,
 real-device 60/120 Hz frame pacing, and real authenticated backend Related/Comments/Reply APIs
 remain **OPEN**.
+
+## [46] Phase 11A: Settings Hub (19 `SettingsTab`), Account Isolation & Core Preferences
+
+Implemented the Phase 11A Settings hub (`MIGRATION_PLAN.md` §9, §10.4, §11.1, §12 Phase 11;
+`FEATURE_PARITY.md` 19 `SettingsTab` variants) with a 100% pure-Dart domain/data/controller stack,
+zero Material/Cupertino imports, 100% custom Vyn vector icons, Liquid Glass-compatible surfaces,
+and zero `playbackPositionProvider` coupling:
+
+- **Pure-Dart Settings domain:**
+  - `settings_tab.dart`: catalog of all **19 `SettingsTab`** variants grouped into four categories,
+    with search matching both category labels and every actionable row label; mobile-adapted
+    `Videos` (hides desktop legacy window options, routes to Song/Video & PiP settings) and
+    honest desktop-only N/A policies for `Mini` and `Discord` (no fabricated IPC controls).
+  - `settings_preferences.dart`: immutable entities for Account (strictly secret-free; no token,
+    cookie, or refresh fields), Playback, Content, General, Now Playing appearance, Connections,
+    and `SettingsSnapshotEntity`; `ContentSettingsEntity.hidesTrack/hidesArtist` is a pure
+    visibility policy.
+  - `SettingsRepository` + deterministic `LocalSettingsRepository` (in-memory local state,
+    signed-out by default, opt-in backups off).
+- **`SettingsController` / `SettingsEffects`:** sequential persistence chain with mutation sequence
+  fencing and rollback to the last persisted snapshot on save failure; playback/DSP/Now Playing
+  preferences forwarded to live controllers (`AdvancedPlaybackController` incl. `keepScreenOn`);
+  Account sign-in gated on official OAuth entitlement (`unconfigured` default refuses honestly),
+  no fabricated OAuth identity, explicit two-step sign-out confirmation, and Account identity sync
+  to `LibraryController.syncAccountIdentity` that never uploads, merges, or deletes Device-local
+  saves. `requestConnect` is honest and never throws on missing connection seeds.
+- **`SettingsScreen` + widgets:** phone list → detail navigation, tablet/desktop two-pane
+  master-detail, foldable vertical hinge-safe layout (spacer never crossed by controls), cold-start
+  safe Back (pops or routes Home), search with honest empty state, all 10 `vyn.settings.*` icons,
+  `VynPressable` touch targets ≥44pt/48dp with `ExcludeSemantics` inner text and non-color-only
+  selected semantics; WCAG AA `>= 4.5:1` / High Contrast AAA `>= 7.0:1` ink contrast enforced
+  through `vynSettingsReadableInk`/`vynSettingsInk` after `Color.alphaBlend` compositing on every
+  surface (background, surface, surfaceElevated, accentMuted, disabledSurface, success tint).
+- **Content preferences wired to Library:** `Content` tab reads real Device-local/Account saved
+  tracks, uploads, and artists from `LibrarySnapshotEntity` (no fabricated sample IDs) and
+  `LibraryScreen` applies `hidesTrack`/`hidesArtist` filtering to saved tracks, uploads, and
+  artists; `Playback` keep-screen-on/skip-silence/crossfade/gapless/data-saver/metered quality
+  forward to the live `AdvancedPlaybackController` and `SettingsTab::Videos` links to Now Playing
+  for Song/Video & PiP controls; Downloads/Equalizer/Lyrics rows route to live routes/controllers.
+
+Local verification on macOS ARM64 (Flutter `3.41.6` / Dart `3.11.4`):
+
+| Check | Result |
+|---|---|
+| `flutter analyze --no-pub` (all Phase 5–11 non-FFI `lib/` & `test/` targets) | **0 issues** (5 pre-existing excluded `frb_core_gateway.dart` generated-file errors) |
+| `flutter test --no-pub` (all non-FFI suites incl. `phase11_settings_hub_account_test.dart`) | **105/105 PASS** (+11 Phase 11 tests) |
+| 10 Hz rebuild isolation (`debugOnRebuildDirtyWidget`: 20 `ProgressEvent` ticks) | **0 SettingsScreen rebuilds** |
+| Responsive, Accessibility & Foldable matrix (`320×568` + `2.0x` + High Contrast, `844×390`, `390×844` RTL + Reduce Motion, `744×1133`, `1366×1024`, foldable vertical hinge, all 19 tabs) | **PASS** (0 overflows, 0 hinge crossings) |
+| Pure-Dart domain & zero Material/Cupertino/`Icons.*`/`playbackPositionProvider` audit | **PASS** |
+| Phase 0 source/doc verifier (`python3 docs/migration/verify_phase0.py`) | **21/21 PASS** |
+| Independent subagent review (Qwen cross-review Round 1 FAIL → fixes → Round 2) | **PASS** (0 blocking; contrast/alphaBlend, Account honesty, requestConnect guard, real Library content data, keepScreenOn forwarding verified) |
+
+**Gate status:** Phase 11A Settings Hub, Account isolation, and core preferences automated gate
+**CLOSED** locally. Real native OAuth host flow, real device persistence/backup integration, native
+keep-screen-on wakelock, and full explicit/hidden-content filtering across Discovery/Search/Home/
+Playlist detail shelves remain **OPEN** for later Phase 11 slices.

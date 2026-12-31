@@ -368,6 +368,37 @@ class LibraryController extends StateNotifier<LibraryUiState> {
     );
   }
 
+  /// Synchronizes the authenticated Account identity from `SettingsTab::Account`
+  /// without ever mutating, uploading, merging, or deleting Device-local saves.
+  Future<void> syncAccountIdentity(LibraryAccountIdentity identity) async {
+    if (!mounted) return;
+    if (state.snapshot.accountIdentity == identity) return;
+    final nextSnapshot = state.snapshot.copyWith(accountIdentity: identity);
+    final resetToDevice =
+        !identity.isSignedIn &&
+        state.activeScope == LibraryIdentityScope.account;
+    try {
+      final saved = await _repository.saveSnapshot(nextSnapshot);
+      if (!mounted) return;
+      state = state.copyWith(
+        snapshot: saved,
+        activeScope: resetToDevice
+            ? LibraryIdentityScope.deviceLocal
+            : state.activeScope,
+        clearPendingConfirmation: true,
+      );
+    } catch (_) {
+      if (!mounted) return;
+      state = state.copyWith(
+        snapshot: nextSnapshot,
+        activeScope: resetToDevice
+            ? LibraryIdentityScope.deviceLocal
+            : state.activeScope,
+        clearPendingConfirmation: true,
+      );
+    }
+  }
+
   Future<void> syncFromRepositoryIfUnchanged() async {
     final initial = state.snapshot;
     try {

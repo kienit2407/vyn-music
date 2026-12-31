@@ -8,6 +8,8 @@ import '../../../../app/providers/core_providers.dart';
 import '../../../../design_system/design_system.dart';
 import '../../../discovery/domain/entities/discovery_entities.dart';
 import '../../../player/domain/entities/playback_state.dart';
+import '../../../settings/domain/entities/settings_preferences.dart';
+import '../../../settings/presentation/providers/settings_providers.dart';
 import '../../domain/entities/library_entities.dart';
 import '../../domain/services/playlist_codec.dart';
 import '../controllers/library_controller.dart';
@@ -107,6 +109,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     );
 
     final libState = ref.watch(libraryControllerProvider);
+    final contentFilter = ref.watch(
+      settingsControllerProvider.select((s) => s.snapshot.content),
+    );
     final controller = ref.read(libraryControllerProvider.notifier);
     final actions = ref.read(playbackActionsProvider.notifier);
     final currentTrackId = ref.watch(
@@ -136,6 +141,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                 hPad: hPad,
                 imeBottom: imeBottom,
                 libState: libState,
+                contentFilter: contentFilter,
                 controller: controller,
                 onPlayTracks: (tracks, {int startIndex = 0}) {
                   unawaited(
@@ -157,6 +163,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     required double hPad,
     required double imeBottom,
     required LibraryUiState libState,
+    required ContentSettingsEntity contentFilter,
     required LibraryController controller,
     required void Function(List<TrackEntity> tracks, {int startIndex})
     onPlayTracks,
@@ -187,6 +194,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
               context,
               theme: theme,
               libState: libState,
+              contentFilter: contentFilter,
               controller: controller,
               onPlayTracks: onPlayTracks,
               currentTrackId: currentTrackId,
@@ -475,6 +483,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     BuildContext context, {
     required VynThemeData theme,
     required LibraryUiState libState,
+    required ContentSettingsEntity contentFilter,
     required LibraryController controller,
     required void Function(List<TrackEntity> tracks, {int startIndex})
     onPlayTracks,
@@ -510,6 +519,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       LibraryTabKind.saved || LibraryTabKind.songs => _buildSavedSongsTab(
         theme: theme,
         libState: libState,
+        contentFilter: contentFilter,
         controller: controller,
         onPlayTracks: onPlayTracks,
         currentTrackId: currentTrackId,
@@ -520,7 +530,10 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       ),
       LibraryTabKind.artists => _buildArtistsTab(
         theme: theme,
-        artists: libState.snapshot.artistsFor(libState.activeScope),
+        artists: libState.snapshot
+            .artistsFor(libState.activeScope)
+            .where((a) => !contentFilter.hidesArtist(a.id))
+            .toList(growable: false),
       ),
       LibraryTabKind.history => _buildHistoryTab(
         theme: theme,
@@ -531,6 +544,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       LibraryTabKind.uploads => _buildUploadsTab(
         theme: theme,
         libState: libState,
+        contentFilter: contentFilter,
         controller: controller,
         onPlayTracks: onPlayTracks,
       ),
@@ -587,12 +601,20 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   Widget _buildSavedSongsTab({
     required VynThemeData theme,
     required LibraryUiState libState,
+    required ContentSettingsEntity contentFilter,
     required LibraryController controller,
     required void Function(List<TrackEntity> tracks, {int startIndex})
     onPlayTracks,
     required String? currentTrackId,
   }) {
-    final items = libState.activeSavedTracks;
+    final items = libState.activeSavedTracks
+        .where(
+          (e) => !contentFilter.hidesTrack(
+            e.track.id,
+            isExplicit: e.track.explicit,
+          ),
+        )
+        .toList(growable: false);
     final colors = theme.colors;
 
     return Column(
@@ -829,11 +851,20 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   Widget _buildUploadsTab({
     required VynThemeData theme,
     required LibraryUiState libState,
+    required ContentSettingsEntity contentFilter,
     required LibraryController controller,
     required void Function(List<TrackEntity> tracks, {int startIndex})
     onPlayTracks,
   }) {
-    final uploads = libState.snapshot.uploadsFor(libState.activeScope);
+    final uploads = libState.snapshot
+        .uploadsFor(libState.activeScope)
+        .where(
+          (u) => !contentFilter.hidesTrack(
+            u.track.id,
+            isExplicit: u.track.explicit,
+          ),
+        )
+        .toList(growable: false);
     final colors = theme.colors;
     if (uploads.isEmpty) {
       return const _EmptyStateCard(

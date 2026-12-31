@@ -545,6 +545,10 @@ class AdvancedPlaybackController
     state = state.copyWith(meteredDataSaver: enabled);
   }
 
+  void setKeepScreenOn(bool enabled) {
+    state = state.copyWith(keepScreenOn: enabled);
+  }
+
   void setHideSecondaryMetadata(bool hidden) {
     state = state.copyWith(hideSecondaryMetadata: hidden);
   }

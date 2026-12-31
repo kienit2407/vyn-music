@@ -21,6 +21,7 @@ import '../../features/player/presentation/widgets/vyn_expandable_player_host.da
 import '../../features/player/presentation/widgets/vyn_mini_player.dart';
 import '../../features/queue/presentation/widgets/vyn_queue_pane.dart';
 import '../../features/search/presentation/screens/search_screen.dart';
+import '../../features/settings/presentation/screens/settings_screen.dart';
 
 /// Canonical Vyn route paths matching `mobile/AndroidManifest.xml` (`vyn://` deep links)
 /// and `MIGRATION_PLAN.md` §3.2.
@@ -441,13 +442,23 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.home}) {
       ),
       GoRoute(
         path: AppRoutes.settings,
-        pageBuilder: (context, state) => const NoTransitionPage(
-          child: _VynTabShellView(
-            tabKey: Key('screen-settings'),
-            title: 'Settings',
-            subtitle: 'Themes, audio profiles, and app preferences.',
-            iconId: VynIconId.settings,
-            standalone: true,
+        pageBuilder: (context, state) => NoTransitionPage(
+          child: SettingsScreen(
+            onBack: () {
+              final router = GoRouter.of(context);
+              if (router.canPop()) {
+                router.pop();
+              } else {
+                router.go(AppRoutes.home);
+              }
+            },
+            onOpenAudioDsp: () => GoRouter.of(context).push(AppRoutes.audioDsp),
+            onOpenDownloads: () =>
+                GoRouter.of(context).push(AppRoutes.libraryDownloads),
+            onOpenCached: () =>
+                GoRouter.of(context).push(AppRoutes.libraryCached),
+            onOpenNowPlaying: () =>
+                GoRouter.of(context).push(AppRoutes.nowPlaying),
           ),
         ),
       ),
@@ -1171,89 +1182,6 @@ class _VynStandaloneQueueScreen extends StatelessWidget {
           },
         ),
       ),
-    );
-  }
-}
-
-class _VynTabShellView extends StatelessWidget {
-  const _VynTabShellView({
-    required this.tabKey,
-    required this.title,
-    required this.subtitle,
-    required this.iconId,
-    this.standalone = false,
-  });
-
-  final Key tabKey;
-  final String title;
-  final String subtitle;
-  final VynIconId iconId;
-  final bool standalone;
-
-  @override
-  Widget build(BuildContext context) {
-    final parentTheme = VynTheme.of(context);
-    final body = LayoutBuilder(
-      builder: (context, constraints) {
-        final layoutClass = VynLayoutClass.fromWidth(constraints.maxWidth);
-        final theme = standalone
-            ? parentTheme.withTabletMetrics(layoutClass.isTablet)
-            : parentTheme;
-        return ColoredBox(
-          color: theme.colors.background,
-          child: SingleChildScrollView(
-            padding: EdgeInsets.symmetric(
-              horizontal: layoutClass.horizontalPadding,
-              vertical: theme.spacing.xl,
-            ),
-            child: Align(
-              alignment: AlignmentDirectional.topStart,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: layoutClass.maxReadableWidth,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        VynIcon.id(
-                          iconId,
-                          variant: VynIconVariant.selected,
-                          size: 24.0,
-                          color: theme.colors.accent,
-                          excludeFromSemantics: true,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            title,
-                            key: tabKey,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.typography.pageTitle,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      subtitle,
-                      style: theme.typography.bodySmall,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-      },
-    );
-
-    if (!standalone) return body;
-    return ColoredBox(
-      color: parentTheme.colors.background,
-      child: SafeArea(child: body),
     );
   }
 }
