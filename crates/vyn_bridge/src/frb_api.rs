@@ -6,8 +6,7 @@
 
 use std::thread;
 
-use flutter_rust_bridge::frb;
-use vyn_bridge::{
+use crate::{
     AbLoopDto, BridgeError, BridgeErrorCode, BridgeInitConfigDto, CommandAckDto,
     CommandAckStatusDto, CommandSourceDto, CoreEventDto, CrossfeedPresetDto, LifecycleEventDto,
     LinkDto, LyricsCursorDto, LyricsLineDto, LyricsSourceDto, LyricsWordDto, MediaVariantDto,
@@ -16,6 +15,7 @@ use vyn_bridge::{
     QueueItemDto, QueueSnapshotDto, RepeatModeDto, RoomPresetDto, SessionInfoDto, SleepTimerDto,
     SoundProfileDto, SyncKindDto, ThumbDto, TrackDto, VibePresetDto, api as bridge_api,
 };
+use flutter_rust_bridge::frb;
 
 use crate::frb_generated::StreamSink;
 
@@ -1099,7 +1099,10 @@ pub fn frb_play_tracks(
     };
     let dtos: Result<Vec<TrackDto>, FrbBridgeError> =
         tracks.into_iter().map(TrackDto::try_from).collect();
-    Ok(bridge_api::play_tracks(cmd_id, dtos?, start_index, source.into(), expected_revision)?.into())
+    Ok(
+        bridge_api::play_tracks(cmd_id, dtos?, start_index, source.into(), expected_revision)?
+            .into(),
+    )
 }
 
 pub fn frb_play(cmd_id: i64, source: FrbCommandSource) -> Result<FrbCommandAck, FrbBridgeError> {
@@ -1172,18 +1175,13 @@ pub fn frb_remove_track(
         Some(v) => Some(to_u64(v, "expected_revision")?),
         None => None,
     };
-    Ok(bridge_api::remove_track(
-        to_u64(cmd_id, "cmd_id")?,
-        to_u64(index, "index")?,
-        expected,
-    )?
-    .into())
+    Ok(
+        bridge_api::remove_track(to_u64(cmd_id, "cmd_id")?, to_u64(index, "index")?, expected)?
+            .into(),
+    )
 }
 
-pub fn frb_set_repeat(
-    cmd_id: i64,
-    repeat: FrbRepeatMode,
-) -> Result<FrbCommandAck, FrbBridgeError> {
+pub fn frb_set_repeat(cmd_id: i64, repeat: FrbRepeatMode) -> Result<FrbCommandAck, FrbBridgeError> {
     Ok(bridge_api::set_repeat(to_u64(cmd_id, "cmd_id")?, repeat.into())?.into())
 }
 
@@ -1208,7 +1206,10 @@ pub fn frb_remember_output_sound(
     route: FrbOutputRoute,
     profile: FrbSoundProfile,
 ) -> Result<(), FrbBridgeError> {
-    Ok(bridge_api::remember_output_sound(route.into(), profile.into())?)
+    Ok(bridge_api::remember_output_sound(
+        route.into(),
+        profile.into(),
+    )?)
 }
 
 pub fn frb_switch_output_route(route: FrbOutputRoute) -> Result<FrbSoundProfile, FrbBridgeError> {
@@ -1236,7 +1237,10 @@ pub fn frb_export_portable_playlist(
     playlist: FrbPortablePlaylist,
     format: FrbPlaylistFormat,
 ) -> Result<String, FrbBridgeError> {
-    Ok(bridge_api::export_portable_playlist(playlist.into(), format.into())?)
+    Ok(bridge_api::export_portable_playlist(
+        playlist.into(),
+        format.into(),
+    )?)
 }
 
 pub fn frb_import_portable_playlist(

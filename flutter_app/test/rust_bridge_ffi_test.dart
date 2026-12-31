@@ -80,7 +80,7 @@ void main() {
 
         await gateway.playTracks(
           const [
-            CoreTrack(
+            TrackEntity(
               id: trackId,
               title: 'Synthetic 440Hz',
               durationSeconds: 1,
@@ -129,7 +129,7 @@ void main() {
       }
     },
     skip: (libPath == null || libPath.isEmpty)
-        ? 'Set VYN_BRIDGE_LIB_PATH to compiled libvyn_bridge_frb.(so|dylib) to run live Rust FFI test'
+        ? 'Set VYN_BRIDGE_LIB_PATH to compiled libvyn_bridge.(so|dylib) to run live Rust FFI test'
         : false,
   );
 }

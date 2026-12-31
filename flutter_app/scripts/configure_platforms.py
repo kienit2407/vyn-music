@@ -100,6 +100,8 @@ def patch_ios() -> None:
 
     pbxproj = ios_dir / "Runner.xcodeproj" / "project.pbxproj"
     text = pbxproj.read_text()
+    # Never commit a personal Apple Developer Team ID into the repository.
+    text = re.sub(r"^\s*DEVELOPMENT_TEAM\s*=\s*[^;]+;\n", "", text, flags=re.MULTILINE)
     text = re.sub(
         r"PRODUCT_BUNDLE_IDENTIFIER = [^;]+;",
         "PRODUCT_BUNDLE_IDENTIFIER = dev.ytm-rs.mobile-flutter-qa;",
@@ -117,14 +119,14 @@ def patch_ios() -> None:
     )
     pbxproj.write_text(text)
 
-    # Link prebuilt Rust staticlib (libvyn_bridge_frb.a) into Runner via project.pbxproj:
+    # Link prebuilt Rust staticlib (libvyn_bridge.a) into Runner via project.pbxproj:
     # -force_load pulls all objects from the archive, DEAD_CODE_STRIPPING = NO and
     # -Wl,-export_dynamic prevent ld64 from stripping FFI symbols unreferenced by Swift,
     # keeping them visible to Dart's DynamicLibrary.process() at runtime.
-    rust_lib = ios_dir / "Runner" / "libvyn_bridge_frb.a"
+    rust_lib = ios_dir / "Runner" / "libvyn_bridge.a"
     if rust_lib.exists():
         pbx_text = pbxproj.read_text()
-        if "libvyn_bridge_frb.a" not in pbx_text:
+        if "libvyn_bridge.a" not in pbx_text:
             pbx_text = pbx_text.replace(
                 "PRODUCT_BUNDLE_IDENTIFIER = dev.ytm-rs.mobile-flutter-qa;",
                 'PRODUCT_BUNDLE_IDENTIFIER = dev.ytm-rs.mobile-flutter-qa;\n'
@@ -133,7 +135,7 @@ def patch_ios() -> None:
                 '\t\t\t\tOTHER_LDFLAGS = (\n'
                 '\t\t\t\t\t"$(inherited)",\n'
                 '\t\t\t\t\t"-force_load",\n'
-                '\t\t\t\t\t"$(SRCROOT)/Runner/libvyn_bridge_frb.a",\n'
+                '\t\t\t\t\t"$(SRCROOT)/Runner/libvyn_bridge.a",\n'
                 '\t\t\t\t\t"-Wl,-export_dynamic",\n'
                 '\t\t\t\t);',
             )
