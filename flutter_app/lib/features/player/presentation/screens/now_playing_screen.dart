@@ -9,13 +9,28 @@ import '../../../../design_system/design_system.dart';
 import '../../domain/entities/advanced_player_entities.dart';
 import '../../domain/entities/playback_state.dart';
 import '../providers/advanced_player_providers.dart';
+import '../widgets/vyn_comments_pane.dart';
 import '../widgets/vyn_playback_tools_sheet.dart';
+import '../widgets/vyn_related_pane.dart';
 import '../widgets/vyn_seek_bar.dart';
 import '../widgets/vyn_video_stage.dart';
 
-/// Active content pane inside Now Playing (`MIGRATION_PLAN.md` §2.5, §7.5).
+/// Active content pane inside Now Playing (`MIGRATION_PLAN.md` §2.5, §7.5;
+/// `FEATURE_PARITY.md` `NpTab` 5 variants).
 /// Karaoke is strictly a separate pane on the same audio clock.
-enum NowPlayingPaneTab { song, karaoke, queue }
+enum NowPlayingPaneTab { song, karaoke, queue, related, comments }
+
+/// Hoisted active Now Playing tab so collapsing/re-expanding Now Playing
+/// preserves the user's selected pane (`FEATURE_PARITY.md`).
+final nowPlayingActiveTabProvider = StateProvider<NowPlayingPaneTab>(
+  (ref) => NowPlayingPaneTab.song,
+);
+
+/// Shared `PageStorageBucket` so scroll offsets across Song, Karaoke, Related,
+/// and Comments survive tab switches and mini-player collapse/expand cycles.
+final nowPlayingPageStorageBucketProvider = Provider<PageStorageBucket>(
+  (ref) => PageStorageBucket(),
+);
 
 /// Full Vyn Now Playing studio screen (`frontend-design` + `impeccable` Experience mode).
 ///
@@ -54,7 +69,6 @@ class NowPlayingScreen extends ConsumerStatefulWidget {
 }
 
 class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
-  NowPlayingPaneTab _activeTab = NowPlayingPaneTab.song;
   bool _toolsOpen = false;
 
   @override
@@ -63,6 +77,8 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
     final playback = ref.watch(playbackProvider);
     final actionState = ref.watch(playbackActionsProvider);
     final adv = ref.watch(advancedPlaybackProvider);
+    final activeTab = ref.watch(nowPlayingActiveTabProvider);
+    final pageBucket = ref.watch(nowPlayingPageStorageBucketProvider);
     final track = playback.currentTrack;
     final hasTrack = track != null;
     final isPlaying = playback.status == PlaybackStatus.playing;
@@ -142,46 +158,56 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
 
             return VynTheme(
               data: theme,
-              child: DefaultTextStyle(
-                style: theme.typography.body,
-                child: Column(
-                  children: [
-                    _buildTopBar(
-                      context,
-                      theme: theme,
-                      hPad: hPad,
-                      useSplit: useSplit,
-                    ),
-                    Expanded(
-                      child: useSplit
-                          ? _buildTwoPaneBody(
-                              context,
-                              theme: theme,
-                              hPad: hPad,
-                              isHorizontalSplit:
-                                  useHorizontalSplit && !useVerticalSplit,
-                              playback: playback,
-                              adv: adv,
-                              track: track,
-                              hasTrack: hasTrack,
-                              isPlaying: isPlaying,
-                              isLiked: isLiked,
-                            )
-                          : _buildPhoneBody(
-                              context,
-                              theme: theme,
-                              hPad: hPad,
-                              maxHeight: constraints.maxHeight,
-                              maxWidth: constraints.maxWidth,
-                              playback: playback,
-                              adv: adv,
-                              track: track,
-                              hasTrack: hasTrack,
-                              isPlaying: isPlaying,
-                              isLiked: isLiked,
-                            ),
-                    ),
-                  ],
+              child: PageStorage(
+                bucket: pageBucket,
+                child: DefaultTextStyle(
+                  style: theme.typography.body,
+                  child: Column(
+                    children: [
+                      _buildTopBar(
+                        context,
+                        theme: theme,
+                        hPad: hPad,
+                        activeTab: activeTab,
+                        useSplit: useSplit,
+                        useVerticalSplit: useVerticalSplit,
+                        startPaneWidth: startPaneWidth,
+                        hingeWidth: hinge.hingeWidth,
+                        endPaneWidth: endPaneWidth,
+                      ),
+                      Expanded(
+                        child: useSplit
+                            ? _buildTwoPaneBody(
+                                context,
+                                theme: theme,
+                                hPad: hPad,
+                                activeTab: activeTab,
+                                isHorizontalSplit:
+                                    useHorizontalSplit && !useVerticalSplit,
+                                playback: playback,
+                                adv: adv,
+                                track: track,
+                                hasTrack: hasTrack,
+                                isPlaying: isPlaying,
+                                isLiked: isLiked,
+                              )
+                            : _buildPhoneBody(
+                                context,
+                                theme: theme,
+                                hPad: hPad,
+                                activeTab: activeTab,
+                                maxHeight: constraints.maxHeight,
+                                maxWidth: constraints.maxWidth,
+                                playback: playback,
+                                adv: adv,
+                                track: track,
+                                hasTrack: hasTrack,
+                                isPlaying: isPlaying,
+                                isLiked: isLiked,
+                              ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             );
@@ -195,14 +221,116 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
     BuildContext context, {
     required VynThemeData theme,
     required double hPad,
+    required NowPlayingPaneTab activeTab,
     required bool useSplit,
+    required bool useVerticalSplit,
+    required double startPaneWidth,
+    required double hingeWidth,
+    required double endPaneWidth,
   }) {
     final tabs = useSplit
-        ? const [NowPlayingPaneTab.karaoke, NowPlayingPaneTab.queue]
+        ? const [
+            NowPlayingPaneTab.karaoke,
+            NowPlayingPaneTab.queue,
+            NowPlayingPaneTab.related,
+            NowPlayingPaneTab.comments,
+          ]
         : NowPlayingPaneTab.values;
-    final effectiveTab = useSplit && _activeTab == NowPlayingPaneTab.song
+    final effectiveTab = useSplit && activeTab == NowPlayingPaneTab.song
         ? NowPlayingPaneTab.karaoke
-        : _activeTab;
+        : activeTab;
+
+    final collapseButton = VynPressable(
+      key: const Key('now-playing-collapse'),
+      semanticLabel: 'Collapse Now Playing',
+      borderRadius: 999.0,
+      onPressed: widget.onCollapse,
+      child: VynIcon.id(
+        VynIconId.chevronDown,
+        size: 24.0,
+        color: theme.colors.textPrimary,
+        excludeFromSemantics: true,
+      ),
+    );
+
+    final tabSwitcher = SingleChildScrollView(
+      key: const Key('now-playing-tab-bar'),
+      scrollDirection: Axis.horizontal,
+      child: VynGlassSurface(
+        role: VynGlassRole.floatingControl,
+        borderRadius: BorderRadius.circular(999.0),
+        padding: const EdgeInsets.all(3),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final tab in tabs)
+              _NowPlayingModePill(
+                tab: tab,
+                selected: effectiveTab == tab,
+                onTap: () =>
+                    ref.read(nowPlayingActiveTabProvider.notifier).state = tab,
+              ),
+          ],
+        ),
+      ),
+    );
+
+    // On vertical foldable splits, place Collapse strictly inside the start pane
+    // and the 4-tab switcher strictly inside the end pane so zero interactive
+    // controls cross the physical hinge dead-zone (`MIGRATION_PLAN.md` §7.5).
+    final Widget barContent;
+    if (useVerticalSplit) {
+      barContent = Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(
+          children: [
+            SizedBox(
+              width: startPaneWidth,
+              child: Padding(
+                padding: EdgeInsetsDirectional.only(start: hPad, end: 8),
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: collapseButton,
+                ),
+              ),
+            ),
+            SizedBox(
+              key: const Key('now-playing-topbar-hinge-spacer'),
+              width: hingeWidth,
+            ),
+            SizedBox(
+              width: endPaneWidth,
+              child: Padding(
+                padding: EdgeInsetsDirectional.only(start: 8, end: hPad),
+                child: Align(
+                  alignment: AlignmentDirectional.center,
+                  child: tabSwitcher,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    } else {
+      barContent = Padding(
+        padding: EdgeInsetsDirectional.fromSTEB(hPad, 8, hPad, 8),
+        child: Row(
+          children: [
+            collapseButton,
+            const SizedBox(width: 6),
+            Expanded(
+              child: Align(
+                alignment: useSplit
+                    ? AlignmentDirectional.center
+                    : AlignmentDirectional.centerStart,
+                child: tabSwitcher,
+              ),
+            ),
+            if (useSplit) const SizedBox(width: 48, height: 48),
+          ],
+        ),
+      );
+    }
 
     return GestureDetector(
       key: const Key('now-playing-drag-header'),
@@ -211,51 +339,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
       onVerticalDragUpdate: widget.onHeaderDragUpdate,
       onVerticalDragEnd: widget.onHeaderDragEnd,
       onVerticalDragCancel: widget.onHeaderDragCancel,
-      child: Padding(
-        padding: EdgeInsetsDirectional.fromSTEB(hPad, 8, hPad, 8),
-        child: Row(
-          children: [
-            VynPressable(
-              key: const Key('now-playing-collapse'),
-              semanticLabel: 'Collapse Now Playing',
-              borderRadius: 999.0,
-              onPressed: widget.onCollapse,
-              child: VynIcon.id(
-                VynIconId.chevronDown,
-                size: 24.0,
-                color: theme.colors.textPrimary,
-                excludeFromSemantics: true,
-              ),
-            ),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Align(
-                alignment: AlignmentDirectional.center,
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: VynGlassSurface(
-                    role: VynGlassRole.floatingControl,
-                    borderRadius: BorderRadius.circular(999.0),
-                    padding: const EdgeInsets.all(3),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        for (final tab in tabs)
-                          _NowPlayingModePill(
-                            tab: tab,
-                            selected: effectiveTab == tab,
-                            onTap: () => setState(() => _activeTab = tab),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            if (useSplit) const SizedBox(width: 48, height: 48),
-          ],
-        ),
-      ),
+      child: barContent,
     );
   }
 
@@ -263,6 +347,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
     BuildContext context, {
     required VynThemeData theme,
     required double hPad,
+    required NowPlayingPaneTab activeTab,
     required double maxHeight,
     required double maxWidth,
     required PlaybackEntity playback,
@@ -290,9 +375,9 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
             duration: switchDur,
             switchInCurve: curve,
             switchOutCurve: curve,
-            child: switch (_activeTab) {
+            child: switch (activeTab) {
               NowPlayingPaneTab.song => SingleChildScrollView(
-                key: const ValueKey<NowPlayingPaneTab>(NowPlayingPaneTab.song),
+                key: const PageStorageKey<String>('now-playing-song-scroll'),
                 padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 8),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -353,6 +438,20 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                 padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 8),
                 child: _buildQueueSlot(context, theme),
               ),
+              NowPlayingPaneTab.related => Padding(
+                key: const ValueKey<NowPlayingPaneTab>(
+                  NowPlayingPaneTab.related,
+                ),
+                padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 8),
+                child: const VynRelatedPane(),
+              ),
+              NowPlayingPaneTab.comments => Padding(
+                key: const ValueKey<NowPlayingPaneTab>(
+                  NowPlayingPaneTab.comments,
+                ),
+                padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 8),
+                child: const VynCommentsPane(),
+              ),
             },
           ),
         ),
@@ -380,6 +479,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
     BuildContext context, {
     required VynThemeData theme,
     required double hPad,
+    required NowPlayingPaneTab activeTab,
     required bool isHorizontalSplit,
     required PlaybackEntity playback,
     required AdvancedPlaybackStateEntity adv,
@@ -388,9 +488,9 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
     required bool isPlaying,
     required bool isLiked,
   }) {
-    final rightTab = _activeTab == NowPlayingPaneTab.queue
-        ? NowPlayingPaneTab.queue
-        : NowPlayingPaneTab.karaoke;
+    final rightTab = activeTab == NowPlayingPaneTab.song
+        ? NowPlayingPaneTab.karaoke
+        : activeTab;
 
     final startPane = LayoutBuilder(
       builder: (context, paneConstraints) {
@@ -470,9 +570,13 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
       child: VynGlassSurface(
         role: VynGlassRole.sheet,
         padding: const EdgeInsets.all(14.0),
-        child: rightTab == NowPlayingPaneTab.queue
-            ? _buildQueueSlot(context, theme)
-            : _buildKaraokeSlot(context, theme),
+        child: switch (rightTab) {
+          NowPlayingPaneTab.queue => _buildQueueSlot(context, theme),
+          NowPlayingPaneTab.related => const VynRelatedPane(),
+          NowPlayingPaneTab.comments => const VynCommentsPane(),
+          NowPlayingPaneTab.song ||
+          NowPlayingPaneTab.karaoke => _buildKaraokeSlot(context, theme),
+        },
       ),
     );
 
@@ -827,6 +931,8 @@ class _NowPlayingModePill extends StatelessWidget {
       NowPlayingPaneTab.song => 'Song',
       NowPlayingPaneTab.karaoke => 'Karaoke',
       NowPlayingPaneTab.queue => 'Queue',
+      NowPlayingPaneTab.related => 'Related',
+      NowPlayingPaneTab.comments => 'Comments',
     };
     final duration = VynMotion.resolveDuration(
       context,
@@ -840,23 +946,25 @@ class _NowPlayingModePill extends StatelessWidget {
       selected: selected,
       borderRadius: 999.0,
       onPressed: onTap,
-      child: AnimatedContainer(
-        duration: duration,
-        curve: curve,
-        decoration: BoxDecoration(
-          color: selected ? theme.colors.accent : const Color(0x00000000),
-          borderRadius: BorderRadius.circular(999.0),
-        ),
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-        child: Text(
-          label,
-          maxLines: 1,
-          softWrap: false,
-          style: theme.typography.bodySmall.copyWith(
-            color: selected
-                ? theme.colors.onAccent
-                : theme.colors.textSecondary,
-            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+      child: ExcludeSemantics(
+        child: AnimatedContainer(
+          duration: duration,
+          curve: curve,
+          decoration: BoxDecoration(
+            color: selected ? theme.colors.accent : const Color(0x00000000),
+            borderRadius: BorderRadius.circular(999.0),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+          child: Text(
+            label,
+            maxLines: 1,
+            softWrap: false,
+            style: theme.typography.bodySmall.copyWith(
+              color: selected
+                  ? theme.colors.onAccent
+                  : theme.colors.textSecondary,
+              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+            ),
           ),
         ),
       ),

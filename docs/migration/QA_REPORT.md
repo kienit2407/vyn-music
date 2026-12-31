@@ -820,7 +820,89 @@ Local verification on macOS ARM64 (Flutter `3.41.6` / Dart `3.11.4`):
 | Independent subagent reviews (`[40]` Round 2, `[41]` Round 2, `[42]` Round 2) | **3/3 PASS** |
 
 **Gate status:** Phase 9 automated Library, Downloads, Cached Library, Local Device Library,
-Recognized History, and Listening Recap gate **CLOSED** locally; push triggers CI `rust-core` +
-`flutter-bridge-ffi`. Real-device filesystem document-picker integration, live OS network/Wi-Fi
-path monitoring, real microphone recognition pipeline, real-device 60/120 Hz motion verification,
-and real authenticated Account cloud sync adapters remain **OPEN**.
+Recognized History, and Listening Recap gate **CLOSED** locally; CI run `52989340928` (`1542973`)
+passed **100%** on `rust-core` + `flutter-bridge-ffi`. Real-device filesystem document-picker
+integration, live OS network/Wi-Fi path monitoring, real microphone recognition pipeline,
+real-device 60/120 Hz motion verification, and real authenticated Account cloud sync adapters
+remain **OPEN**.
+
+## [43]–[45] Phase 10: Advanced Player (Video/PiP/A–B/Sleep), Audio DSP (`/audio`), Advanced Lyrics/Karaoke, Related & Comments
+
+Completed all Phase 10 Advanced Player surfaces (`MIGRATION_PLAN.md` §2.5, §9, §10.2–10.4, §12
+Phase 10; `FEATURE_PARITY.md` `NpTab` 5 variants, `Action::Loop*`, `ToggleVideo`/`SongVideo`,
+Audio quality/effects/per-song, Related/Comments, Now Playing/Karaoke/Manual Lyrics, Video/Fullscreen/PiP)
+with 100% pure-Dart domain layers, zero Material/Cupertino imports, 100% custom Vyn vector icons,
+Liquid Glass surfaces, and strict 10 Hz rebuild isolation:
+
+- **`[43]` Music/Video Switch, MV Fullscreen, Capability-Gated Native PiP, Live A–B Repeat & Sleep Timer (`006402e`):**
+  - Added pure-Dart `advanced_player_entities.dart` (`MediaPresentationVariant`,
+    `AuthorizedVideoVariantEntity`, `PipCapabilityStatus`, `AbLoopDraftEntity`,
+    `SleepTimerMode`, `SleepTimerStateEntity`, `AdvancedPlaybackStateEntity`).
+  - Built `AdvancedPlaybackController` wired to the single Rust playback owner (`playbackProvider` +
+    non-state-mutating `onPositionTick` hook with 0 widget rebuilds at 10 Hz): race-fenced
+    Song ⇄ Video switching (`_videoRequestSeq` + `Future.microtask`), honest default
+    `nativePipCapabilityProbeProvider` returning `unsupportedPlatformOrHardware` until real
+    native Android/iOS PiP host channels exist (never fabricating fake PiP), live A–B Repeat
+    wrapping (`_loopSeekInFlight` + `_loopWrapPendingRecovery` clamped to `durationMs`), active-only
+    1s Sleep Timer countdown (`endOfTrack` + timed presets), and playback toggles (`Skip silence`,
+    `Hide secondary metadata`, `Keep screen on`).
+  - Built `VynVideoStage`, `VynSongVideoSwitch`, foldable hinge-aware `VynVideoFullscreenOverlay`
+    (host-owned `PopScope` in `VynExpandablePlayerHost` preventing double-pop), and
+    `VynPlaybackToolsPanel` inside `NowPlayingScreen`.
+  - Independent subagent review (`Phase 10 Video PiP Reviewer`, Round 2): **PASS**.
+- **`[44]` Audio DSP, 10-Band EQ, Presets, Effects, Per-Output & Per-Song Profiles & `/audio` (`903d0a7`):**
+  - Added pure-Dart `audio_dsp_entities.dart` (`AudioQualityPreference`, `AudioOutputRouteKind`,
+    `AudioProfileScope`, `AudioDspPresetKind`, `AudioProfileEntity` with `_clampFinite` and
+    `_normalizeBands` guarding against `NaN`/unclamped 10-band gains, `ActualAudioStreamDetailsEntity`
+    kept strictly ephemeral on UI state so restarts never display stale measured codecs/bitrates).
+  - Built `AudioDspController` (monotonic `_mutationSeq` + `_lastPersistedSnapshot` rollback fence,
+    refusal to resolve/persist per-output profiles on unavailable `missingOutput` routes, explicit
+    precedence `Per-song > Per-output > Global`) and standalone foldable hinge-aware `AudioDspScreen`
+    wired at `/audio` and `vyn://audio` with persistent `audio-missing-output-banner` and honest
+    codec/bitrate details card.
+  - Independent subagent review (`Phase 10 Audio DSP Reviewer`, Round 2): **PASS**.
+- **`[45]` Advanced Lyrics/Karaoke, `Related` & `Comments` Tabs + Full Phase 10 QA Matrix:**
+  - Added pure-Dart `lyrics_advanced_entities.dart` (`LyricsSourceKind`, `LyricsPreferencesEntity`
+    with BCP-47 primary language subtag normalization for `doNotTranslateLanguages` and unmodifiable
+    `copyWith`, `ResolvedLyricsBundleEntity.buildAuthorizedExcerpt` returning `null` when
+    unauthorized) and `now_playing_social_entities.dart` (`RelatedShelfEntity`, `TrackCommentEntity`,
+    `TrackCommentReplyEntity`).
+  - Extended `lyrics_controller.dart` (`lyricsPreferencesProvider`, `manualImportedLyricsProvider`
+    with 1 MiB + `LrcParser` validation, hoisted `karaokeOptionsOpenProvider` /
+    `karaokeManualDraftProvider`, and `activeLyricsBundleProvider` preserving 0 re-parses under 10 Hz
+    ticks) and `KaraokeLyricsPane` (honest Per-track + Global sync header & reset, source priority
+    controls, translation/romanization rows, do-not-translate exclusions, manual LRC import/clear,
+    authorized share preview, `LayoutBuilder` compact/landscape scroll fallback, and mathematical
+    WCAG AA `>= 4.5:1` / High Contrast AAA `>= 7.0:1` contrast over composited gradient + active row
+    + disabled chip backdrops).
+  - Built `VynRelatedPane` (`NpTab::Related`: vertical scroll across horizontal shelves, single-owner
+    track playback routing) and `VynCommentsPane` (`NpTab::Comments`: pagination, track-scoped
+    expandable replies, non-color-only `Liked (N)` heart state + `selected` Semantics, honest
+    signed-out Account error banners, signed-in Like & Post with truncation notice, hoisted draft
+    clearing safely via `ref.listen` on track switch).
+  - Extended `NowPlayingScreen` to all 5 `NpTab` panes (`Song | Karaoke | Queue | Related |
+    Comments`) with vertical foldable hinge-aware `_buildTopBar` keeping tabs strictly inside the
+    end pane (`tabBarRect.left >= 432.0`), hoisted `nowPlayingActiveTabProvider`, and shared
+    `PageStorage` preserving tabs, scroll offsets, and unsent drafts across tab switches and
+    collapse/expand without mounting offstage 10 Hz lyrics listeners.
+  - Independent subagent review (`Phase 10 Lyrics Related Comments Reviewer Pro`, Round 3): **PASS**
+    (all 7 Round 1 blockers + 1 Round 2 translucent disabled-chip contrast regression verified fixed).
+
+Local verification on macOS ARM64 (Flutter `3.41.6` / Dart `3.11.4`):
+
+| Check | Result |
+|---|---|
+| `flutter analyze --no-pub` (all 24 Phase 5–10 non-FFI `lib/` & `test/` targets) | **0 issues** |
+| `flutter test --no-pub` (all 17 non-FFI suites including `phase10_video_pip_and_tools`, `phase10_audio_dsp`, `phase10_lyrics_related_comments`) | **94/94 PASS** (+13 Phase 10 tests) |
+| 10 Hz rebuild & re-parse isolation (`debugOnRebuildDirtyWidget`: 0 rebuilds on `VynPlaybackToolsPanel`, `AudioDspScreen`, `VynRelatedPane`, `VynCommentsPane`; 0 re-parses on `activeLyricsBundleProvider` / `activeLyricsDocumentProvider`) | **PASS** |
+| Responsive, Accessibility & Foldable matrix (`320×568` + `2.0x` + High Contrast + Vietnamese text + open Karaoke Options drawer, `844×390` landscape phone + open Options drawer, `390×844` true RTL + Reduce Motion, `744×1133`, `1366×1024`, foldable vertical hinge with top bar `left >= 432.0`) | **PASS** (0 `RenderFlex` overflows) |
+| Pure-Dart domain & zero Material/Cupertino/deprecated API audit across `lib/` | **PASS** |
+| Phase 0 source/doc verifier (`python3 docs/migration/verify_phase0.py`) | **21/21 PASS** |
+| Independent subagent reviews (`[43]` Round 2, `[44]` Round 2, `[45]` Round 3) | **3/3 PASS** |
+
+**Gate status:** Phase 10 automated Advanced Player, Audio DSP, Lyrics+, Related, and Comments
+gate **CLOSED** locally; push triggers CI `rust-core` + `flutter-bridge-ffi`. Real native
+Android (`PictureInPictureParams` / Activity channel) & iOS (`AVPictureInPictureController`) PiP
+host channels, real Rust DSP/EQ audio-graph engine hooks, OS hardware audio-route change listeners,
+real-device 60/120 Hz frame pacing, and real authenticated backend Related/Comments/Reply APIs
+remain **OPEN**.

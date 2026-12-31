@@ -1,11 +1,14 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart' show TextInputAction;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/providers/core_providers.dart';
 import '../../../../design_system/design_system.dart';
+import '../../domain/entities/lyrics_advanced_entities.dart';
 import '../../domain/entities/lyrics_document.dart';
 import '../controllers/lyrics_controller.dart';
 
@@ -23,20 +26,79 @@ import '../controllers/lyrics_controller.dart';
 ///   fighting the listener's gesture.
 /// - **Per-track timing nudger** (`-0.1s` / reset / `+0.1s`) + tap-line-to-seek.
 /// - **Honest missing/unsynced states**: never fabricates placeholder lyrics.
-class KaraokeLyricsPane extends ConsumerWidget {
+class KaraokeLyricsPane extends ConsumerStatefulWidget {
   const KaraokeLyricsPane({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final theme = VynTheme.of(context);
-    final trackId = ref.watch(
-      playbackProvider.select((p) => p.currentTrack?.id),
+  ConsumerState<KaraokeLyricsPane> createState() => _KaraokeLyricsPaneState();
+}
+
+class _KaraokeLyricsPaneState extends ConsumerState<KaraokeLyricsPane> {
+  String? _manualError;
+  String? _importNotice;
+  String? _sharePreview;
+  late final TextEditingController _manualController;
+  final FocusNode _manualFocus = FocusNode();
+  final GlobalKey<EditableTextState> _manualEditableKey =
+      GlobalKey<EditableTextState>();
+
+  @override
+  void initState() {
+    super.initState();
+    _manualController = TextEditingController(
+      text: ref.read(karaokeManualDraftProvider),
     );
-    final doc = ref.watch(activeLyricsDocumentProvider);
-    final offsetMs = ref.watch(
+  }
+
+  @override
+  void dispose() {
+    _manualController.dispose();
+    _manualFocus.dispose();
+    super.dispose();
+  }
+
+  void _syncDraft(String value) {
+    if (ref.read(karaokeManualDraftProvider) != value) {
+      ref.read(karaokeManualDraftProvider.notifier).state = value;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen<String?>(
+      playbackProvider.select((p) => p.currentTrack?.id),
+      (prev, next) {
+        if (prev != next) {
+          _manualController.clear();
+          _syncDraft('');
+          if (mounted) {
+            setState(() {
+              _manualError = null;
+              _importNotice = null;
+              _sharePreview = null;
+            });
+          }
+        }
+      },
+    );
+
+    final theme = VynTheme.of(context);
+    final optionsOpen = ref.watch(karaokeOptionsOpenProvider);
+    final currentTrack = ref.watch(
+      playbackProvider.select((p) => p.currentTrack),
+    );
+    final trackId = currentTrack?.id;
+    final bundle = ref.watch(activeLyricsBundleProvider);
+    final doc = bundle?.document;
+    final perTrackOffsetMs = ref.watch(
       lyricsOffsetProvider.select(
         (map) => trackId == null ? 0 : (map[trackId] ?? 0),
       ),
+    );
+    final prefs = ref.watch(lyricsPreferencesProvider);
+    final effectiveOffsetMs = (perTrackOffsetMs + prefs.globalOffsetMs).clamp(
+      -LrcParser.maxOffsetMs,
+      LrcParser.maxOffsetMs,
     );
 
     if (trackId == null) {
@@ -48,33 +110,175 @@ class KaraokeLyricsPane extends ConsumerWidget {
       );
     }
 
+    void toggleOptions() {
+      ref.read(karaokeOptionsOpenProvider.notifier).state = !optionsOpen;
+    }
+
+    final optionsPanel = optionsOpen
+        ? Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: _KaraokeOptionsPanel(
+              trackId: trackId,
+              trackTitle: currentTrack?.title ?? '',
+              artistLine: currentTrack?.artistLine ?? '',
+              bundle: bundle,
+              prefs: prefs,
+              manualController: _manualController,
+              manualFocus: _manualFocus,
+              manualEditableKey: _manualEditableKey,
+              manualError: _manualError,
+              importNotice: _importNotice,
+              sharePreview: _sharePreview,
+              onDraftChanged: _syncDraft,
+              onImportSubmit: () {
+                final err = ref
+                    .read(manualImportedLyricsProvider.notifier)
+                    .importManualLrc(
+                      trackId: trackId,
+                      rawLrc: _manualController.text,
+                    );
+                setState(() {
+                  _manualError = err;
+                  _sharePreview = null;
+                  _importNotice = err == null
+                      ? 'Imported manual LRC for this track.'
+                      : null;
+                });
+              },
+              onClearManual: () {
+                ref
+                    .read(manualImportedLyricsProvider.notifier)
+                    .clearTrackImport(trackId);
+                _manualController.clear();
+                _syncDraft('');
+                setState(() {
+                  _manualError = null;
+                  _importNotice = null;
+                  _sharePreview = null;
+                });
+              },
+              onShareExcerpt: () {
+                final excerpt = bundle?.buildAuthorizedExcerpt(
+                  trackTitle: currentTrack?.title ?? '',
+                  artistLine: currentTrack?.artistLine ?? '',
+                );
+                setState(() {
+                  _importNotice = null;
+                  if (excerpt == null) {
+                    _manualError =
+                        'Lyrics sharing is unavailable or not authorized for this source.';
+                    _sharePreview = null;
+                  } else {
+                    _manualError = null;
+                    _sharePreview = excerpt;
+                  }
+                });
+              },
+              onClose: () =>
+                  ref.read(karaokeOptionsOpenProvider.notifier).state = false,
+            ),
+          )
+        : const SizedBox.shrink();
+
     if (doc == null || !doc.isUsable) {
-      return const _KaraokeEmptyMessage(
-        key: Key('karaoke-empty-state'),
-        icon: VynIconId.micVocal,
-        title: 'No lyrics available',
-        subtitle:
-            'This local studio track does not include embedded LRC lyrics.',
+      return SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: _OffsetChipButton(
+                key: const Key('karaoke-options-toggle'),
+                label: optionsOpen ? 'Close options' : 'Import / Options',
+                semanticLabel: 'Toggle manual lyrics import and options',
+                active: optionsOpen,
+                onPressed: toggleOptions,
+              ),
+            ),
+            if (optionsOpen) optionsPanel,
+            const _KaraokeEmptyMessage(
+              key: Key('karaoke-empty-state'),
+              icon: VynIconId.micVocal,
+              title: 'No lyrics available',
+              subtitle:
+                  'This local studio track does not include embedded LRC lyrics.',
+            ),
+          ],
+        ),
       );
     }
 
-    return Column(
+    final showTrans = prefs.shouldTranslateLanguage(bundle?.languageCode);
+    final showRom = prefs.showRomanization;
+    final header = _KaraokeHeaderBar(
+      trackId: trackId,
+      syncKind: doc.syncKind,
+      perTrackOffsetMs: perTrackOffsetMs,
+      globalOffsetMs: prefs.globalOffsetMs,
+      effectiveOffsetMs: effectiveOffsetMs,
+      optionsOpen: optionsOpen,
+      onToggleOptions: toggleOptions,
+    );
+    final linesViewport = _KaraokeLinesViewport(
+      document: doc,
+      offsetMs: effectiveOffsetMs,
+      romanizedByLine: showRom
+          ? (bundle?.romanizedByLine ?? const {})
+          : const {},
+      translatedByLine: showTrans
+          ? (bundle?.translatedByLine ?? const {})
+          : const {},
+    );
+
+    return LayoutBuilder(
       key: const Key('karaoke-lyrics-pane'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _KaraokeHeaderBar(
-          trackId: trackId,
-          syncKind: doc.syncKind,
-          offsetMs: offsetMs,
-        ),
-        SizedBox(height: theme.spacing.xs),
-        Expanded(
-          child: _KaraokeLinesViewport(
-            document: doc,
-            offsetMs: offsetMs,
-          ),
-        ),
-      ],
+      builder: (context, constraints) {
+        // On compact heights (e.g. 320x568@2.0x or landscape phone) with options
+        // open, scroll header + options + a usable lyrics viewport together so
+        // the options panel never starves or overflows the column.
+        final isCompactWithOptions =
+            optionsOpen && constraints.maxHeight < 380.0;
+        if (isCompactWithOptions) {
+          return SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                header,
+                SizedBox(height: theme.spacing.xs),
+                optionsPanel,
+                SizedBox(height: theme.spacing.xs),
+                SizedBox(
+                  height: math.max(160.0, constraints.maxHeight * 0.6),
+                  child: linesViewport,
+                ),
+              ],
+            ),
+          );
+        }
+
+        final optionsCap = math.max(
+          110.0,
+          math.min(260.0, constraints.maxHeight * 0.44),
+        );
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            header,
+            if (optionsOpen) ...[
+              SizedBox(height: theme.spacing.xs),
+              Flexible(
+                flex: 0,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: optionsCap),
+                  child: SingleChildScrollView(child: optionsPanel),
+                ),
+              ),
+            ],
+            SizedBox(height: theme.spacing.xs),
+            Expanded(child: linesViewport),
+          ],
+        );
+      },
     );
   }
 }
@@ -83,12 +287,25 @@ class _KaraokeHeaderBar extends ConsumerWidget {
   const _KaraokeHeaderBar({
     required this.trackId,
     required this.syncKind,
-    required this.offsetMs,
+    required this.perTrackOffsetMs,
+    required this.globalOffsetMs,
+    required this.effectiveOffsetMs,
+    required this.optionsOpen,
+    required this.onToggleOptions,
   });
 
   final String trackId;
   final LyricsSyncKind syncKind;
-  final int offsetMs;
+  final int perTrackOffsetMs;
+  final int globalOffsetMs;
+  final int effectiveOffsetMs;
+  final bool optionsOpen;
+  final VoidCallback onToggleOptions;
+
+  static String _formatSec(int ms) {
+    final sec = ms / 1000.0;
+    return '${ms > 0 ? '+' : ''}${sec.toStringAsFixed(1)}s';
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -99,10 +316,25 @@ class _KaraokeHeaderBar extends ConsumerWidget {
       LyricsSyncKind.line => 'Line-synced Lyrics',
       LyricsSyncKind.unsynced => 'Unsynced Lyrics',
     };
-    final offsetSec = offsetMs / 1000.0;
-    final offsetLabel = offsetMs == 0
-        ? 'Sync 0.0s'
-        : 'Sync ${offsetSec > 0 ? '+' : ''}${offsetSec.toStringAsFixed(1)}s';
+    final hasAnyOffset = perTrackOffsetMs != 0 || globalOffsetMs != 0;
+    final String offsetLabel;
+    if (globalOffsetMs == 0) {
+      offsetLabel = perTrackOffsetMs == 0
+          ? 'Sync 0.0s'
+          : 'Sync ${_formatSec(perTrackOffsetMs)}';
+    } else if (perTrackOffsetMs == 0) {
+      offsetLabel = 'Sync ${_formatSec(globalOffsetMs)} (Global)';
+    } else {
+      offsetLabel =
+          'Sync ${_formatSec(effectiveOffsetMs)} (T ${_formatSec(perTrackOffsetMs)} · G ${_formatSec(globalOffsetMs)})';
+    }
+
+    final headerBackdrop = _karaokeBackdropColor(theme);
+    final syncedInk = VynContrastUtils.ensureContrastOverAll(
+      theme.colors.accent,
+      [headerBackdrop, theme.colors.surface, theme.colors.background],
+      minRatio: theme.highContrast ? 7.0 : 4.5,
+    );
 
     return Wrap(
       alignment: WrapAlignment.spaceBetween,
@@ -119,9 +351,7 @@ class _KaraokeHeaderBar extends ConsumerWidget {
                   ? VynIconVariant.selected
                   : VynIconVariant.outline,
               size: 16.0,
-              color: isSynced
-                  ? theme.colors.accent
-                  : theme.colors.textSecondary,
+              color: isSynced ? syncedInk : theme.colors.textSecondary,
               excludeFromSemantics: true,
             ),
             const SizedBox(width: 6),
@@ -131,9 +361,7 @@ class _KaraokeHeaderBar extends ConsumerWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: theme.typography.caption.copyWith(
-                  color: isSynced
-                      ? theme.colors.accent
-                      : theme.colors.textSecondary,
+                  color: isSynced ? syncedInk : theme.colors.textSecondary,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -144,32 +372,348 @@ class _KaraokeHeaderBar extends ConsumerWidget {
           Wrap(
             crossAxisAlignment: WrapCrossAlignment.center,
             spacing: 4,
+            runSpacing: 4,
             children: [
               _OffsetChipButton(
                 key: const Key('karaoke-offset-minus'),
                 label: '-0.1s',
-                semanticLabel: 'Shift lyrics 0.1 seconds earlier',
+                semanticLabel: 'Shift track lyrics 0.1 seconds earlier',
                 onPressed: () =>
                     ref.read(lyricsOffsetProvider.notifier).nudge(trackId, -100),
               ),
               _OffsetChipButton(
                 key: const Key('karaoke-offset-reset'),
                 label: offsetLabel,
-                semanticLabel: 'Reset lyrics sync offset ($offsetLabel)',
-                active: offsetMs != 0,
-                onPressed: () =>
-                    ref.read(lyricsOffsetProvider.notifier).reset(trackId),
+                semanticLabel: hasAnyOffset
+                    ? 'Reset track and global lyrics sync offset to 0.0s ($offsetLabel)'
+                    : 'Lyrics sync offset is 0.0s',
+                active: hasAnyOffset,
+                onPressed: () {
+                  ref.read(lyricsOffsetProvider.notifier).reset(trackId);
+                  if (globalOffsetMs != 0) {
+                    ref
+                        .read(lyricsPreferencesProvider.notifier)
+                        .resetGlobalOffset();
+                  }
+                },
               ),
               _OffsetChipButton(
                 key: const Key('karaoke-offset-plus'),
                 label: '+0.1s',
-                semanticLabel: 'Shift lyrics 0.1 seconds later',
+                semanticLabel: 'Shift track lyrics 0.1 seconds later',
                 onPressed: () =>
                     ref.read(lyricsOffsetProvider.notifier).nudge(trackId, 100),
               ),
+              _OffsetChipButton(
+                key: const Key('karaoke-options-toggle'),
+                label: optionsOpen ? 'Done' : 'Options',
+                semanticLabel: 'Toggle lyrics source, translation, and import options',
+                active: optionsOpen,
+                onPressed: onToggleOptions,
+              ),
             ],
+          )
+        else
+          _OffsetChipButton(
+            key: const Key('karaoke-options-toggle'),
+            label: optionsOpen ? 'Done' : 'Options',
+            semanticLabel: 'Toggle lyrics source, translation, and import options',
+            active: optionsOpen,
+            onPressed: onToggleOptions,
           ),
       ],
+    );
+  }
+}
+
+class _KaraokeOptionsPanel extends ConsumerWidget {
+  const _KaraokeOptionsPanel({
+    required this.trackId,
+    required this.trackTitle,
+    required this.artistLine,
+    required this.bundle,
+    required this.prefs,
+    required this.manualController,
+    required this.manualFocus,
+    required this.manualEditableKey,
+    required this.manualError,
+    required this.importNotice,
+    required this.sharePreview,
+    required this.onDraftChanged,
+    required this.onImportSubmit,
+    required this.onClearManual,
+    required this.onShareExcerpt,
+    required this.onClose,
+  });
+
+  final String trackId;
+  final String trackTitle;
+  final String artistLine;
+  final ResolvedLyricsBundleEntity? bundle;
+  final LyricsPreferencesEntity prefs;
+  final TextEditingController manualController;
+  final FocusNode manualFocus;
+  final GlobalKey<EditableTextState> manualEditableKey;
+  final String? manualError;
+  final String? importNotice;
+  final String? sharePreview;
+  final ValueChanged<String> onDraftChanged;
+  final VoidCallback onImportSubmit;
+  final VoidCallback onClearManual;
+  final VoidCallback onShareExcerpt;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = VynTheme.of(context);
+    final colors = theme.colors;
+    final prefsCtrl = ref.read(lyricsPreferencesProvider.notifier);
+    final minTarget = VynTouchTarget.minForContext(context);
+    final placeholderColor = VynContrastUtils.ensureContrast(
+      colors.textSecondary,
+      colors.surface,
+      minRatio: theme.highContrast ? 7.0 : 4.5,
+    );
+
+    return VynGlassSurface(
+      key: const Key('karaoke-options-panel'),
+      role: VynGlassRole.sheet,
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Lyrics Source & Display',
+            style: theme.typography.songTitle,
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              _OffsetChipButton(
+                key: const Key('karaoke-toggle-translation'),
+                label: prefs.showTranslation
+                    ? 'Translation: On'
+                    : 'Translation: Off',
+                semanticLabel: 'Toggle lyrics translation',
+                active: prefs.showTranslation,
+                onPressed: () =>
+                    prefsCtrl.setShowTranslation(!prefs.showTranslation),
+              ),
+              _OffsetChipButton(
+                key: const Key('karaoke-toggle-romanization'),
+                label: prefs.showRomanization
+                    ? 'Romanization: On'
+                    : 'Romanization: Off',
+                semanticLabel: 'Toggle lyrics romanization',
+                active: prefs.showRomanization,
+                onPressed: () =>
+                    prefsCtrl.setShowRomanization(!prefs.showRomanization),
+              ),
+              for (final lang in const ['vi', 'en'])
+                _OffsetChipButton(
+                  key: Key('karaoke-dnt-$lang'),
+                  label: prefs.doNotTranslateLanguages.contains(lang)
+                      ? 'Skip $lang: On'
+                      : 'Skip $lang: Off',
+                  semanticLabel: 'Do not translate $lang lyrics',
+                  active: prefs.doNotTranslateLanguages.contains(lang),
+                  onPressed: () => prefsCtrl.toggleDoNotTranslate(lang),
+                ),
+              _OffsetChipButton(
+                key: const Key('karaoke-share-btn'),
+                label: 'Share excerpt',
+                semanticLabel: 'Copy or share authorized lyrics excerpt',
+                onPressed: onShareExcerpt,
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Global sync offset',
+            style: theme.typography.caption.copyWith(
+              color: colors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: [
+              _OffsetChipButton(
+                key: const Key('karaoke-global-offset-minus'),
+                label: 'Global -0.1s',
+                semanticLabel: 'Shift global lyrics offset 0.1 seconds earlier',
+                onPressed: () => prefsCtrl.nudgeGlobalOffset(-100),
+              ),
+              _OffsetChipButton(
+                key: const Key('karaoke-global-offset-reset'),
+                label: prefs.globalOffsetMs == 0
+                    ? 'Global 0.0s'
+                    : 'Global ${prefs.globalOffsetMs > 0 ? '+' : ''}${(prefs.globalOffsetMs / 1000.0).toStringAsFixed(1)}s',
+                semanticLabel: 'Reset global lyrics offset',
+                active: prefs.globalOffsetMs != 0,
+                onPressed: prefsCtrl.resetGlobalOffset,
+              ),
+              _OffsetChipButton(
+                key: const Key('karaoke-global-offset-plus'),
+                label: 'Global +0.1s',
+                semanticLabel: 'Shift global lyrics offset 0.1 seconds later',
+                onPressed: () => prefsCtrl.nudgeGlobalOffset(100),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Source priority (active: ${bundle?.source.label ?? "None"})',
+            style: theme.typography.caption.copyWith(
+              color: colors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: [
+              for (var i = 0; i < prefs.sourcePriority.length; i++)
+                _OffsetChipButton(
+                  key: Key('karaoke-source-${prefs.sourcePriority[i].name}'),
+                  label: '${i + 1}. ${prefs.sourcePriority[i].label}',
+                  semanticLabel: i > 0
+                      ? 'Move ${prefs.sourcePriority[i].label} higher in priority'
+                      : '${prefs.sourcePriority[i].label}, highest priority',
+                  active: bundle?.source == prefs.sourcePriority[i],
+                  onPressed: i > 0 ? () => prefsCtrl.moveSource(i, -1) : null,
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Semantics(
+            textField: true,
+            label: 'Import manual LRC lyrics',
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                manualFocus.requestFocus();
+                manualEditableKey.currentState?.requestKeyboard();
+              },
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: minTarget),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: colors.surface,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: colors.divider,
+                      width: theme.highContrast ? 1.5 : 1.0,
+                    ),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 10,
+                    ),
+                    child: ValueListenableBuilder<TextEditingValue>(
+                      valueListenable: manualController,
+                      builder: (context, val, _) => Stack(
+                        alignment: AlignmentDirectional.topStart,
+                        children: [
+                          if (val.text.isEmpty)
+                            ExcludeSemantics(
+                              child: IgnorePointer(
+                                child: Text(
+                                  'Paste authorized [00:00.00] LRC lines...',
+                                  style: theme.typography.caption.copyWith(
+                                    color: placeholderColor,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          KeyedSubtree(
+                            key: const Key('karaoke-manual-lrc-input'),
+                            child: EditableText(
+                              key: manualEditableKey,
+                              controller: manualController,
+                              focusNode: manualFocus,
+                              style: theme.typography.bodySmall.copyWith(
+                                color: colors.textPrimary,
+                              ),
+                              cursorColor: VynContrastUtils.ensureContrast(
+                                colors.accent,
+                                colors.surface,
+                                minRatio: theme.highContrast ? 7.0 : 4.5,
+                              ),
+                              backgroundCursorColor: colors.divider,
+                              maxLines: 3,
+                              textInputAction: TextInputAction.newline,
+                              onChanged: onDraftChanged,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              _OffsetChipButton(
+                key: const Key('karaoke-manual-lrc-submit'),
+                label: 'Import manual LRC',
+                semanticLabel: 'Save imported manual LRC lyrics',
+                active: true,
+                onPressed: onImportSubmit,
+              ),
+              _OffsetChipButton(
+                key: const Key('karaoke-manual-lrc-clear'),
+                label: 'Clear manual LRC',
+                semanticLabel: 'Remove manual imported lyrics for this track',
+                onPressed: onClearManual,
+              ),
+            ],
+          ),
+          if (manualError != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              manualError!,
+              key: const Key('karaoke-options-error'),
+              style: theme.typography.caption.copyWith(
+                color: VynContrastUtils.ensureContrast(
+                  colors.error,
+                  colors.surface,
+                  minRatio: theme.highContrast ? 7.0 : 4.5,
+                ),
+              ),
+            ),
+          ],
+          if (importNotice != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              importNotice!,
+              key: const Key('karaoke-import-notice'),
+              style: theme.typography.caption.copyWith(
+                color: colors.textPrimary,
+              ),
+            ),
+          ],
+          if (sharePreview != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              sharePreview!,
+              key: const Key('karaoke-share-preview'),
+              style: theme.typography.caption.copyWith(
+                color: colors.textPrimary,
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }
@@ -185,36 +729,54 @@ class _OffsetChipButton extends StatelessWidget {
 
   final String label;
   final String semanticLabel;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
   final bool active;
 
   @override
   Widget build(BuildContext context) {
     final theme = VynTheme.of(context);
+    final colors = theme.colors;
+    final enabled = onPressed != null;
+    final rawBg = active
+        ? colors.surfaceElevated
+        : (enabled ? colors.surface : colors.disabledSurface);
+    // Composite translucent tokens (such as disabledSurface) onto an opaque
+    // sheet backdrop before contrast adjustment so ensureContrast never strips
+    // alpha and flips polarity.
+    final bg = Color.alphaBlend(rawBg, colors.surfaceElevated);
+    final textColor = VynContrastUtils.ensureContrastOverAll(
+      enabled ? colors.textPrimary : colors.textSecondary,
+      [bg, Color.alphaBlend(rawBg, colors.surface)],
+      minRatio: theme.highContrast ? 7.0 : 4.5,
+    );
     return VynPressable(
       semanticLabel: semanticLabel,
+      selected: active,
+      enabled: enabled,
       borderRadius: 999.0,
       onPressed: onPressed,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: active
-              ? theme.colors.accent.withValues(alpha: 0.18)
-              : theme.colors.surfaceElevated,
-          borderRadius: BorderRadius.circular(999.0),
-          border: Border.all(
-            color: active ? theme.colors.accent : theme.colors.divider,
-            width: theme.highContrast ? 1.5 : 1.0,
+      child: ExcludeSemantics(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(999.0),
+            border: Border.all(
+              color: active
+                  ? (theme.highContrast ? colors.textPrimary : colors.accent)
+                  : colors.divider,
+              width: (active || theme.highContrast) ? 1.5 : 1.0,
+            ),
           ),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          child: Text(
-            label,
-            maxLines: 1,
-            softWrap: false,
-            style: theme.typography.timestamp.copyWith(
-              color: active ? theme.colors.accent : theme.colors.textPrimary,
-              fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            child: Text(
+              label,
+              maxLines: 1,
+              softWrap: false,
+              style: theme.typography.timestamp.copyWith(
+                color: textColor,
+                fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+              ),
             ),
           ),
         ),
@@ -227,10 +789,14 @@ class _KaraokeLinesViewport extends ConsumerStatefulWidget {
   const _KaraokeLinesViewport({
     required this.document,
     required this.offsetMs,
+    this.romanizedByLine = const {},
+    this.translatedByLine = const {},
   });
 
   final LyricsDocumentEntity document;
   final int offsetMs;
+  final Map<int, String> romanizedByLine;
+  final Map<int, String> translatedByLine;
 
   @override
   ConsumerState<_KaraokeLinesViewport> createState() =>
@@ -363,32 +929,39 @@ class _KaraokeLinesViewportState extends ConsumerState<_KaraokeLinesViewport> {
             }
             return false;
           },
-          child: SingleChildScrollView(
+          child: KeyedSubtree(
             key: const Key('karaoke-scroll-view'),
-            controller: _scrollController,
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: EdgeInsets.only(
-              top: theme.spacing.sm,
-              bottom: _manualScroll ? 76.0 : theme.spacing.xl,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (var i = 0; i < widget.document.lines.length; i++)
-                  _KaraokeLineRow(
-                    key: _lineKeys[i],
-                    lineIndex: i,
-                    document: widget.document,
-                    offsetMs: widget.offsetMs,
-                    line: widget.document.lines[i],
-                    isSynced: widget.document.isSynced,
-                    isActive: activeLineIndex == i,
-                    isPast: activeLineIndex != null && i < activeLineIndex,
-                    onTap: widget.document.isSynced
-                        ? () => _seekToLine(i, widget.document.lines[i])
-                        : null,
-                  ),
-              ],
+            child: SingleChildScrollView(
+              key: PageStorageKey<String>(
+                'karaoke-scroll-storage-${widget.document.trackId}',
+              ),
+              controller: _scrollController,
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: EdgeInsets.only(
+                top: theme.spacing.sm,
+                bottom: _manualScroll ? 76.0 : theme.spacing.xl,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < widget.document.lines.length; i++)
+                    _KaraokeLineRow(
+                      key: _lineKeys[i],
+                      lineIndex: i,
+                      document: widget.document,
+                      offsetMs: widget.offsetMs,
+                      line: widget.document.lines[i],
+                      romanizedLine: widget.romanizedByLine[i],
+                      translatedLine: widget.translatedByLine[i],
+                      isSynced: widget.document.isSynced,
+                      isActive: activeLineIndex == i,
+                      isPast: activeLineIndex != null && i < activeLineIndex,
+                      onTap: widget.document.isSynced
+                          ? () => _seekToLine(i, widget.document.lines[i])
+                          : null,
+                    ),
+                ],
+              ),
             ),
           ),
         ),
@@ -403,36 +976,38 @@ class _KaraokeLinesViewportState extends ConsumerState<_KaraokeLinesViewport> {
                 semanticLabel: 'Back to current line',
                 borderRadius: 999.0,
                 onPressed: () => _backToCurrentLine(activeLineIndex),
-                child: VynGlassSurface(
-                  role: VynGlassRole.floatingControl,
-                  borderRadius: BorderRadius.circular(999.0),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      VynIcon.id(
-                        VynIconId.sparkles,
-                        variant: VynIconVariant.selected,
-                        size: 16.0,
-                        color: theme.colors.accent,
-                        excludeFromSemantics: true,
-                      ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          'Back to current line',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.typography.songTitle.copyWith(
-                            fontSize: 13.5,
-                            color: theme.colors.textPrimary,
+                child: ExcludeSemantics(
+                  child: VynGlassSurface(
+                    role: VynGlassRole.floatingControl,
+                    borderRadius: BorderRadius.circular(999.0),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        VynIcon.id(
+                          VynIconId.sparkles,
+                          variant: VynIconVariant.selected,
+                          size: 16.0,
+                          color: theme.colors.accent,
+                          excludeFromSemantics: true,
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            'Back to current line',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.typography.songTitle.copyWith(
+                              fontSize: 13.5,
+                              color: theme.colors.textPrimary,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -443,6 +1018,23 @@ class _KaraokeLinesViewportState extends ConsumerState<_KaraokeLinesViewport> {
   }
 }
 
+/// Worst-case opaque backdrop behind karaoke rows (matches `NowPlayingScreen`
+/// top gradient tint so contrast calculations remain accurate on Light & Dark).
+Color _karaokeBackdropColor(VynThemeData theme) {
+  final seed = theme.artworkAccent ?? theme.colors.accent;
+  return theme.highContrast
+      ? theme.colors.background
+      : Color.lerp(seed, theme.colors.background, 0.84)!;
+}
+
+/// Opaque composite background for the highlighted active lyric row.
+Color _karaokeActiveRowBackdrop(VynThemeData theme, Color baseBackdrop) {
+  return Color.alphaBlend(
+    theme.colors.accent.withValues(alpha: theme.highContrast ? 0.16 : 0.10),
+    baseBackdrop,
+  );
+}
+
 class _KaraokeLineRow extends StatelessWidget {
   const _KaraokeLineRow({
     super.key,
@@ -450,6 +1042,8 @@ class _KaraokeLineRow extends StatelessWidget {
     required this.document,
     required this.offsetMs,
     required this.line,
+    this.romanizedLine,
+    this.translatedLine,
     required this.isSynced,
     required this.isActive,
     required this.isPast,
@@ -460,6 +1054,8 @@ class _KaraokeLineRow extends StatelessWidget {
   final LyricsDocumentEntity document;
   final int offsetMs;
   final LyricsLineEntity line;
+  final String? romanizedLine;
+  final String? translatedLine;
   final bool isSynced;
   final bool isActive;
   final bool isPast;
@@ -469,6 +1065,15 @@ class _KaraokeLineRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = VynTheme.of(context);
     final lineKey = Key('karaoke-line-$lineIndex');
+    final minRatio = theme.highContrast ? 7.0 : 4.5;
+    final baseBackdrop = _karaokeBackdropColor(theme);
+    final activeBackdrop = _karaokeActiveRowBackdrop(theme, baseBackdrop);
+    final backdrops = <Color>[
+      baseBackdrop,
+      activeBackdrop,
+      theme.colors.background,
+      theme.colors.surface,
+    ];
 
     if (line.instrumental || line.text.trim().isEmpty) {
       return Padding(
@@ -477,44 +1082,111 @@ class _KaraokeLineRow extends StatelessWidget {
           '• • •',
           key: lineKey,
           style: theme.typography.bodySmall.copyWith(
-            color: theme.colors.textSecondary,
+            color: VynContrastUtils.ensureContrastOverAll(
+              theme.colors.textSecondary,
+              backdrops,
+              minRatio: minRatio,
+            ),
           ),
         ),
       );
     }
 
+    final inactiveSeed = Color.lerp(
+      theme.colors.textPrimary,
+      baseBackdrop,
+      theme.highContrast ? 0.16 : (isPast ? 0.30 : 0.22),
+    )!;
+    final inactiveColor = VynContrastUtils.ensureContrastOverAll(
+      inactiveSeed,
+      backdrops,
+      minRatio: minRatio,
+    );
+    final activeAccentInk = VynContrastUtils.ensureContrastOverAll(
+      theme.colors.accent,
+      backdrops,
+      minRatio: minRatio,
+    );
+
     final baseStyle = isActive
         ? theme.typography.sectionTitle.copyWith(
             fontWeight: FontWeight.w700,
-            color: theme.colors.textPrimary,
+            color: VynContrastUtils.ensureContrastOverAll(
+              theme.colors.textPrimary,
+              backdrops,
+              minRatio: minRatio,
+            ),
             height: 1.35,
           )
         : theme.typography.songTitle.copyWith(
             fontSize: 17,
             fontWeight: FontWeight.w500,
             height: 1.4,
-            color: isSynced
-                ? theme.colors.textPrimary.withValues(
-                    alpha: theme.highContrast
-                        ? 0.80
-                        : (isPast ? 0.44 : 0.60),
-                  )
-                : theme.colors.textPrimary,
+            color: isSynced ? inactiveColor : theme.colors.textPrimary,
           );
 
-    final Widget lineBody = isActive && line.words.isNotEmpty
+    final Widget primaryLineBody = isActive && line.words.isNotEmpty
         ? _ActiveWordSyncedLineContent(
             document: document,
             offsetMs: offsetMs,
             line: line,
             baseStyle: baseStyle,
+            activeAccentInk: activeAccentInk,
+            backdrops: backdrops,
           )
         : Text(
             line.text,
             style: isActive
-                ? baseStyle.copyWith(color: theme.colors.accent)
+                ? baseStyle.copyWith(color: activeAccentInk)
                 : baseStyle,
           );
+
+    final hasRomanized =
+        romanizedLine != null && romanizedLine!.trim().isNotEmpty;
+    final hasTranslated =
+        translatedLine != null && translatedLine!.trim().isNotEmpty;
+    final secondaryColor = VynContrastUtils.ensureContrastOverAll(
+      theme.colors.textSecondary,
+      backdrops,
+      minRatio: minRatio,
+    );
+
+    final Widget lineBody = (hasRomanized || hasTranslated)
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              primaryLineBody,
+              if (hasRomanized) ...[
+                const SizedBox(height: 3),
+                Text(
+                  romanizedLine!,
+                  key: Key('karaoke-romanized-$lineIndex'),
+                  style: theme.typography.caption.copyWith(
+                    color: secondaryColor,
+                    fontStyle: FontStyle.italic,
+                  ),
+                ),
+              ],
+              if (hasTranslated) ...[
+                const SizedBox(height: 3),
+                Text(
+                  translatedLine!,
+                  key: Key('karaoke-translated-$lineIndex'),
+                  style: theme.typography.caption.copyWith(
+                    color: isActive
+                        ? VynContrastUtils.ensureContrastOverAll(
+                            theme.colors.textPrimary,
+                            backdrops,
+                            minRatio: minRatio,
+                          )
+                        : secondaryColor,
+                    fontWeight: isActive ? FontWeight.w500 : FontWeight.w400,
+                  ),
+                ),
+              ],
+            ],
+          )
+        : primaryLineBody;
 
     final decorated = DecoratedBox(
       decoration: BoxDecoration(
@@ -567,12 +1239,16 @@ class _ActiveWordSyncedLineContent extends ConsumerWidget {
     required this.offsetMs,
     required this.line,
     required this.baseStyle,
+    required this.activeAccentInk,
+    required this.backdrops,
   });
 
   final LyricsDocumentEntity document;
   final int offsetMs;
   final LyricsLineEntity line;
   final TextStyle baseStyle;
+  final Color activeAccentInk;
+  final List<Color> backdrops;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -581,6 +1257,21 @@ class _ActiveWordSyncedLineContent extends ConsumerWidget {
     final cursor = document.cursorAt(pos.positionMs, offsetMs: offsetMs);
     final activeWordIndex = cursor?.wordIndex;
     final wordProgress = cursor?.progress ?? 0.0;
+    final minRatio = theme.highContrast ? 7.0 : 4.5;
+    final upcomingWordColor = VynContrastUtils.ensureContrastOverAll(
+      Color.lerp(
+        theme.colors.textPrimary,
+        backdrops.first,
+        theme.highContrast ? 0.16 : 0.28,
+      )!,
+      backdrops,
+      minRatio: minRatio,
+    );
+    final barColor = VynContrastUtils.ensureContrastOverAll(
+      theme.colors.accent,
+      backdrops,
+      minRatio: theme.highContrast ? 4.5 : 3.0,
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -594,6 +1285,7 @@ class _ActiveWordSyncedLineContent extends ConsumerWidget {
                   word: line.words[w],
                   wordIndex: w,
                   activeWordIndex: activeWordIndex,
+                  upcomingWordColor: upcomingWordColor,
                 ),
             ],
           ),
@@ -605,6 +1297,7 @@ class _ActiveWordSyncedLineContent extends ConsumerWidget {
               wordIndex: activeWordIndex,
               wordCount: line.words.length,
               wordProgress: wordProgress,
+              barColor: barColor,
             ),
           ),
       ],
@@ -616,6 +1309,7 @@ class _ActiveWordSyncedLineContent extends ConsumerWidget {
     required LyricsWordEntity word,
     required int wordIndex,
     required int? activeWordIndex,
+    required Color upcomingWordColor,
   }) {
     final isPastWord = activeWordIndex != null && wordIndex < activeWordIndex;
     final isCurrentWord =
@@ -625,12 +1319,12 @@ class _ActiveWordSyncedLineContent extends ConsumerWidget {
       return TextSpan(
         text: word.text,
         style: baseStyle.copyWith(
-          color: theme.colors.accent,
+          color: activeAccentInk,
           fontWeight: FontWeight.w800,
           decoration: theme.highContrast
               ? TextDecoration.underline
               : TextDecoration.none,
-          decorationColor: theme.colors.accent,
+          decorationColor: activeAccentInk,
         ),
       );
     }
@@ -638,7 +1332,7 @@ class _ActiveWordSyncedLineContent extends ConsumerWidget {
       return TextSpan(
         text: word.text,
         style: baseStyle.copyWith(
-          color: theme.colors.textPrimary,
+          color: baseStyle.color,
           fontWeight: FontWeight.w700,
         ),
       );
@@ -646,9 +1340,7 @@ class _ActiveWordSyncedLineContent extends ConsumerWidget {
     return TextSpan(
       text: word.text,
       style: baseStyle.copyWith(
-        color: theme.colors.textPrimary.withValues(
-          alpha: theme.highContrast ? 0.72 : 0.48,
-        ),
+        color: upcomingWordColor,
         fontWeight: FontWeight.w600,
       ),
     );
@@ -661,11 +1353,13 @@ class _KaraokeWordProgressBar extends StatelessWidget {
     required this.wordIndex,
     required this.wordCount,
     required this.wordProgress,
+    required this.barColor,
   });
 
   final int wordIndex;
   final int wordCount;
   final double wordProgress;
+  final Color barColor;
 
   @override
   Widget build(BuildContext context) {
@@ -686,13 +1380,13 @@ class _KaraokeWordProgressBar extends StatelessWidget {
             child: Stack(
               children: [
                 ColoredBox(
-                  color: theme.colors.textPrimary.withValues(alpha: 0.12),
+                  color: theme.colors.textPrimary.withValues(alpha: 0.14),
                   child: const SizedBox.expand(),
                 ),
                 Align(
                   alignment: AlignmentDirectional.centerStart,
                   child: ColoredBox(
-                    color: theme.colors.accent,
+                    color: barColor,
                     child: SizedBox(
                       width: w * totalFraction,
                       height: 2.5,
