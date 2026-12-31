@@ -8,6 +8,8 @@ import '../../domain/entities/settings_appearance.dart';
 import '../../domain/entities/settings_preferences.dart';
 import '../../domain/entities/settings_tab.dart';
 import '../../domain/repositories/settings_repository.dart';
+import '../../domain/services/settings_backup.dart';
+import '../../domain/services/settings_legacy_ron.dart';
 import 'theme_library.dart';
 
 @immutable
@@ -663,4 +665,90 @@ class SettingsController extends StateNotifier<SettingsUiState> {
     );
     return false;
   }
+
+  // ---- Backup & Restore ----------------------------------------------------
+
+  /// Exports the current snapshot as a versioned, checksummed, secret-free
+  /// backup envelope (never contains account tokens or cookies).
+  String exportSettingsBackup() => SettingsBackupCodec.encode(state.snapshot);
+
+  /// Restores a backup envelope. Idempotent: restoring the same backup twice
+  /// leaves the state identical. Rejects (honestly, without partial apply) on
+  /// bad JSON, wrong app, future schema version, or checksum mismatch.
+  Future<bool> importSettingsBackup(String source) async {
+    final result = SettingsBackupCodec.decode(source);
+    return switch (result) {
+      SettingsBackupAccepted(:final snapshot, :final schemaVersion) =>
+        _applyRestored(snapshot,
+            notice:
+                'Restored settings backup (schema v$schemaVersion). '
+                'Account sign-in was not part of the backup.'),
+      SettingsBackupRejected(:final reason) => _rejectImport(reason),
+    };
+  }
+
+  /// Imports a legacy eframe `app.ron` settings file, mapping the keys that
+  /// exist in the Flutter snapshot and ignoring the rest.
+  Future<bool> importLegacyAppRon(String source) async {
+    final snapshot = SettingsLegacyRonAdapter.convert(source);
+    if (snapshot == null) {
+      return _rejectImport(
+        'Could not read this legacy app.ron file: no recognizable settings.',
+      );
+    }
+    return _applyRestored(
+      snapshot,
+      notice: 'Imported legacy app.ron settings.',
+    );
+  }
+
+  Future<bool> _applyRestored(
+    SettingsSnapshotEntity restored, {
+    required String notice,
+  }) async {
+    // The backup never carries secrets: the live account stays authoritative.
+    final next = restored.copyWith(account: state.snapshot.account);
+    final ok = await _commit(next, notice: notice);
+    if (!ok) return false;
+    _effects.applyPlayback(state.snapshot.playback);
+    _effects.applyNowPlayingAppearance(state.snapshot.nowPlayingAppearance);
+    _effects.applyAppearance(
+      state.snapshot.appearance,
+      ThemeLibrary.customPresets(state.snapshot.appearance.customThemeJson),
+    );
+    return true;
+  }
+
+  Future<bool> _rejectImport(String reason) async {
+    state = state.copyWith(errorMessage: reason, clearNotice: true);
+    return false;
+  }
+
+  /// Toggles the strictly opt-in weekly scheduled backup (§11.1).
+  Future<void> setAutoWeeklyBackup(bool enabled) => _commit(
+    state.snapshot.copyWith(autoWeeklyBackupEnabled: enabled),
+    notice: enabled
+        ? 'Weekly settings backup enabled.'
+        : 'Weekly settings backup disabled.',
+  );
+
+  // ---- Updates --------------------------------------------------------------
+
+  /// Dismisses the update notice for [version] once (never again auto-shown
+  /// for that version; a manual check still surfaces it).
+  Future<void> dismissUpdate(String version) => _commit(
+    state.snapshot.copyWith(dismissedUpdateVersion: version),
+  );
+
+  /// Clears a once-dismissed update notice so it can surface again.
+  Future<void> clearUpdateDismissal() => _commit(
+    state.snapshot.copyWith(clearDismissedUpdateVersion: true),
+  );
+
+  Future<void> setPreReleaseUpdatesOptIn(bool enabled) => _commit(
+    state.snapshot.copyWith(preReleaseUpdatesOptIn: enabled),
+    notice: enabled
+        ? 'Pre-release updates enabled.'
+        : 'Pre-release updates disabled.',
+  );
 }

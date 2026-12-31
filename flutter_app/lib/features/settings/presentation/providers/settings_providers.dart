@@ -9,18 +9,33 @@ import '../../../player/domain/entities/advanced_player_entities.dart';
 import '../../../player/presentation/providers/advanced_player_providers.dart';
 import '../../data/repositories/local_settings_repository.dart';
 import '../../data/services/app_icon_platform_bridge.dart';
+import '../../data/services/settings_disk_store.dart';
 import '../../domain/entities/settings_appearance.dart';
 import '../../domain/entities/settings_preferences.dart';
 import '../../domain/repositories/settings_repository.dart';
 import '../controllers/settings_controller.dart';
 import '../controllers/theme_library.dart';
 
-final settingsRepositoryProvider = Provider<SettingsRepository>(
-  (ref) => LocalSettingsRepository(),
+/// On-device persistence seam. Tests override this with an in-memory or fake
+/// file store; the default keeps settings for the process lifetime.
+final settingsDiskStoreProvider = Provider<SettingsDiskStore>(
+  (ref) => InMemorySettingsDiskStore(),
 );
 
+final settingsRepositoryProvider = Provider<SettingsRepository>(
+  (ref) => LocalSettingsRepository(
+    diskStore: ref.watch(settingsDiskStoreProvider),
+  ),
+);
+
+/// Hydrates the initial snapshot from the repository (disk-backed when a
+/// file store is injected); falls back to the honest default snapshot.
 final settingsInitialSnapshotProvider = Provider<SettingsSnapshotEntity>(
-  (ref) => LocalSettingsRepository.buildDefaultSnapshot(),
+  (ref) {
+    final repo = ref.watch(settingsRepositoryProvider);
+    if (repo is LocalSettingsRepository) return repo.loadSnapshotSync();
+    return LocalSettingsRepository.buildDefaultSnapshot();
+  },
 );
 
 /// Defaults to `unconfigured`: no OAuth client ships in this build. Tests or a

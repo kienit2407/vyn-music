@@ -18,6 +18,7 @@ import '../controllers/settings_controller.dart';
 import '../providers/settings_providers.dart';
 import 'settings_common_widgets.dart';
 import 'settings_customization_panes.dart';
+import 'settings_system_panes.dart';
 
 /// Detail pane for the Settings Hub. Switches cleanly on [SettingsTabKind] and
 /// renders one of the 19 legacy `SettingsTab` variants with honest, live-wired
@@ -95,9 +96,9 @@ class SettingsDetailPane extends ConsumerWidget {
       SettingsTabKind.themes => const ThemesSettingsPane(),
       SettingsTabKind.appearance => const AppearanceSettingsPane(),
       SettingsTabKind.appIcon => const AppIconSettingsPane(),
-      SettingsTabKind.advanced ||
-      SettingsTabKind.updates ||
-      SettingsTabKind.about => _PreviewPane(spec: spec),
+      SettingsTabKind.advanced => const AdvancedSettingsPane(),
+      SettingsTabKind.updates => const UpdatesSettingsPane(),
+      SettingsTabKind.about => const AboutSettingsPane(),
     };
 
     return Column(
@@ -1479,92 +1480,6 @@ class _DesktopNAPane extends StatelessWidget {
               ),
             ),
           ),
-        ),
-      ],
-    );
-  }
-}
-
-// ---- Structured preview panes (full interactive panes ship in [47]/[48]) ----
-
-class _PreviewPane extends StatelessWidget {
-  const _PreviewPane({required this.spec});
-
-  final SettingsTabDescriptor spec;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = VynTheme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SettingsSectionHeading(
-          title: spec.title,
-          subtitle: spec.subtitle,
-        ),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: theme.colors.surface,
-            borderRadius: BorderRadius.circular(
-              theme.radii.card.clamp(12.0, 20.0),
-            ),
-            border: Border.all(color: theme.colors.divider, width: 1.0),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(14.0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                ExcludeSemantics(
-                  child: Text(
-                    'Legacy symbol: ${spec.legacySymbol}',
-                    style: theme.typography.bodySmall.copyWith(
-                      color: vynSettingsInk(theme, theme.colors.textSecondary),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                ExcludeSemantics(
-                  child: Wrap(
-                    spacing: 6.0,
-                    runSpacing: 6.0,
-                    children: [
-                      for (final term in spec.searchableTerms)
-                        DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: theme.colors.disabledSurface,
-                            borderRadius: BorderRadius.circular(999.0),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8.0,
-                              vertical: 3.0,
-                            ),
-                            child: Text(
-                              term,
-                              style: theme.typography.caption.copyWith(
-                                color: vynSettingsInk(
-                                  theme,
-                                  theme.colors.textSecondary,
-                                  onDisabled: true,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        const SettingsInlineBanner(
-          message:
-              'This pane is searchable now; its interactive controls are '
-              'disabled in this build so no unsupported action is presented.',
-          tone: SettingsBannerTone.info,
         ),
       ],
     );
