@@ -22,12 +22,14 @@ abstract final class SettingsLegacyRonAdapter {
     if (pairs.isEmpty) return null;
 
     var snapshot = const SettingsSnapshotEntity();
+    var mapped = 0;
 
     String? value(String key) => pairs[key];
     bool flag(String key) => value(key) == '1';
 
     final theme = value('theme');
     if (theme != null && theme.isNotEmpty) {
+      mapped++;
       snapshot = snapshot.copyWith(
         appearance: snapshot.appearance.copyWith(
           selectedThemePresetId: theme,
@@ -39,6 +41,7 @@ abstract final class SettingsLegacyRonAdapter {
     if (font != null && font.isNotEmpty) {
       final match = _fontChoice(font);
       if (match != null) {
+        mapped++;
         snapshot = snapshot.copyWith(
           appearance: snapshot.appearance.copyWith(fontOverride: match),
         );
@@ -47,6 +50,7 @@ abstract final class SettingsLegacyRonAdapter {
 
     final appearance = value('appearance');
     if (appearance == 'light' || appearance == 'dark') {
+      mapped++;
       snapshot = snapshot.copyWith(
         appearance: snapshot.appearance.copyWith(
           brightnessMode: appearance == 'light'
@@ -58,12 +62,14 @@ abstract final class SettingsLegacyRonAdapter {
 
     final language = value('language');
     if (language != null && language.isNotEmpty) {
+      mapped++;
       snapshot = snapshot.copyWith(
         general: snapshot.general.copyWith(languageCode: language),
       );
     }
 
     if (pairs.containsKey('gapless')) {
+      mapped++;
       snapshot = snapshot.copyWith(
         playback: snapshot.playback.copyWith(gaplessPlayback: flag('gapless')),
       );
@@ -72,28 +78,33 @@ abstract final class SettingsLegacyRonAdapter {
     if (crossfadeSecs != null) {
       final secs = int.tryParse(crossfadeSecs);
       if (secs != null) {
+        mapped++;
         snapshot = snapshot.copyWith(
           playback: snapshot.playback.copyWith(crossfadeSeconds: secs),
         );
       }
     }
     if (pairs.containsKey('skip_silence')) {
+      mapped++;
       snapshot = snapshot.copyWith(
         playback: snapshot.playback.copyWith(skipSilence: flag('skip_silence')),
       );
     }
     if (pairs.containsKey('keep_screen_on')) {
+      mapped++;
       snapshot = snapshot.copyWith(
         playback: snapshot.playback.copyWith(keepScreenOn: flag('keep_screen_on')),
       );
     }
     if (pairs.containsKey('hide_explicit')) {
+      mapped++;
       snapshot = snapshot.copyWith(
         content: snapshot.content.copyWith(hideExplicitContent: flag('hide_explicit')),
       );
     }
 
-    return snapshot;
+    // A file whose keys are all unrecognized holds no recognizable settings.
+    return mapped == 0 ? null : snapshot;
   }
 
   static SettingsFontChoice? _fontChoice(String name) {

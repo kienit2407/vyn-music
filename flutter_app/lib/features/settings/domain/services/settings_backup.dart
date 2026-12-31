@@ -77,6 +77,11 @@ abstract final class SettingsBackupCodec {
     if (version is! int) {
       return const SettingsBackupRejected('Backup is missing its schema version.');
     }
+    if (version < 1) {
+      return const SettingsBackupRejected(
+        'Backup schema version must be 1 or newer.',
+      );
+    }
     if (version > schemaVersion) {
       return SettingsBackupRejected(
         'Backup schema v$version is newer than this app (supports v$schemaVersion). '
@@ -217,6 +222,9 @@ abstract final class SettingsBackupCodec {
                 visible: item['visible'] as bool? ?? true,
               ),
       ];
+      // Edge case: an empty homeSections/connections list in the payload is
+      // restored as the default catalog rather than kept empty — the honest
+      // default, since a backup never legitimately carries empty lists.
       final general = GeneralSettingsEntity(
         languageCode: generalJson['languageCode'] as String? ?? 'system',
         speedDialEnabled: generalJson['speedDialEnabled'] as bool? ?? true,

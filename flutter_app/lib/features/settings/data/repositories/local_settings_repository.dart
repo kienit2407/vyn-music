@@ -50,8 +50,9 @@ class LocalSettingsRepository implements SettingsRepository {
   Future<SettingsSnapshotEntity> saveSnapshot(
     SettingsSnapshotEntity snapshot,
   ) async {
-    _current = snapshot;
+    // Write first: a failed write must leave _current and the disk in sync.
     _diskStore.writeSettingsFile(SettingsBackupCodec.encode(snapshot));
+    _current = snapshot;
     return _current;
   }
 }

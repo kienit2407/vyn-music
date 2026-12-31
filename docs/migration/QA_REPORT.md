@@ -1027,61 +1027,6 @@ Local verification on macOS ARM64 (Flutter `3.41.6` / Dart `3.11.4`):
 icon switching (needs a physical launcher host), theme marketplace sync, and persisted appearance
 hydration from disk remain **OPEN** for the `[48]` Backup/Updates/About slice and later phases.
 
-## [48] Phase 11C: Backup/Restore, Legacy RON import, disk persistence, Updates & About panes
-
-Implemented the final Settings trio (`MIGRATION_PLAN.md` §10.4, §11.1, §12 Phase 11;
-`FEATURE_PARITY.md` Advanced/Updates/About tabs) with zero Material/Cupertino imports, 100% custom
-Vyn icons, and zero player-position provider coupling:
-
-- **Backup codec (`settings_backup.dart`, pure Dart — zero Flutter imports):** `SettingsBackupCodec`
-  produces a versioned (`schema: 1`), checksummed (FNV-1a over the canonical payload), **secret-free**
-  envelope — tokens, cookies, absolute paths and device IDs are never serialized. `decode` accepts
-  only well-formed envelopes (bad JSON, wrong schema, checksum mismatch, unknown fields tolerated but
-  never dropped); restore is all-or-nothing: a save failure rolls the whole snapshot back and reports
-  `Could not save …` without mutating live state (verified with a flaky repository).
-- **Legacy import (`settings_legacy_ron.dart`):** `SettingsLegacyRonAdapter` migrates the original
-  `app.ron` (language, crossfade, gapless, keep-screen-on, …) into the current snapshot; unknown legacy
-  keys are ignored, malformed RON is rejected honestly without touching state.
-- **Disk persistence (`settings_disk_store.dart`, `local_settings_repository.dart`):**
-  `SettingsDiskStore` offers an in-memory store (tests) and a file-backed store (real path under
-  application documents); the repository hydrates the full snapshot from disk on load and writes on
-  every save, so appearance, playback, content prefs and the new flags survive restarts.
-- **Controller & preferences:** `exportSettingsBackup`, `importSettingsBackup`, `importLegacyAppRon`,
-  `setAutoWeeklyBackup`, `dismissUpdate`, `clearUpdateDismissal`, `setPreReleaseUpdatesOptIn`;
-  `SettingsPreferencesEntity` gains `autoWeeklyBackupEnabled`, `dismissedUpdateVersion`,
-  `preReleaseUpdatesOptIn` (all persisted through the repository).
-- **Advanced pane (`settings_system_panes.dart`):** export-to-clipboard (mocked channel verified
-  byte-for-byte through the codec), paste-field restore, legacy `app.ron` field, weekly automatic
-  backup toggle; local banners for copied/restored/rejected outcomes.
-- **Updates pane:** honest local version check (`1.1.0 (build 10100)`, "you are on the latest
-  version"), Sideload & Downgrade-protection notices, pre-release opt-in toggle, dismiss-once notice
-  with an explicit clear-dismissal action.
-- **About pane:** `VynAppInfo` (version/build, GNU GPL v3.0 license) plus all **5 font attributions**
-  (Inter, DM Sans, Figtree, Google Sans Flex, Instrument Sans) with their license asset paths.
-- `settings_core_panes.dart` now routes Advanced/Updates/About to the real panes (the old
-  `_PreviewPane` stub is removed).
-
-Local verification on macOS ARM64 (Flutter `3.41.6` / Dart `3.11.4`):
-
-| Check | Result |
-|---|---|
-| `flutter analyze --no-pub lib test` | **0 new issues** (5 pre-existing excluded `frb_core_gateway.dart` generated-file errors) |
-| `flutter test --no-pub` (all non-FFI suites incl. new `phase11_settings_backup_updates_about_test.dart`) | **149/149 PASS** (+20 Phase 11C tests) |
-| Backup round trip (export → decode → restore, checksum/schema/secret-free guarantees) | **PASS** |
-| Restore rollback on save failure (flaky repository) | **PASS** |
-| Legacy `app.ron` migration into live snapshot | **PASS** |
-| Disk hydration & persistence (file-backed store reload) | **PASS** |
-| Updates pane: check banner, pre-release toggle, dismiss once & clear | **PASS** |
-| About pane: version, GPL-3.0 and 5 font attributions | **PASS** |
-| Responsive, High Contrast, RTL, Reduce Motion & foldable hinge matrix across Advanced/Updates/About (6 configs incl. `320×568 @2.0x` HC and vertical hinge) | **PASS** (0 overflows, 0 exceptions) |
-| 10 Hz rebuild isolation on the Advanced pane (`debugOnRebuildDirtyWidget`, 20 ticks) | **0 rebuilds** |
-| Pure-Dart domain & zero Material/Cupertino/`Icons.*`/player-position coupling audit | **PASS** |
-| Phase 0 source/doc verifier (`python3 docs/migration/verify_phase0.py`) | **21/21 PASS** |
-
-**Gate status:** Phase 11C Backup/Updates/About automated gate **CLOSED** locally. Real update-server
-check (offline builds only do the honest local check), native OS weekly-backup scheduling, and
-real-device `app.ron` extraction from original storage remain **OPEN** for later phases.
-
 ## [48] Phase 11C: Backup/Restore (versioned + checksummed + idempotent + rollback), legacy app.ron adapter, Updates & About panes
 
 Phase 11 `[48]` completes the Settings Hub: the last three preview panes (`Advanced & Backup`,
@@ -1107,9 +1052,11 @@ coupling:
   the snapshot; unknown keys (window state, tray, vault) are ignored honestly; garbage input yields
   `null`, never a partial guess.
 - **Repository persistence (`local_settings_repository.dart`, `settings_disk_store.dart`):** every
-  save writes the backup envelope to the injected `SettingsDiskStore` (in-memory default, file-backed
-  injectable); hydration reads it back at controller build and falls back to the default snapshot on
-  corrupt/future files, leaving the file untouched until the next save. The live account always stays
+  save writes the backup envelope to the injected `SettingsDiskStore` (write-first, so a failed write
+  never desyncs memory from disk); hydration reads it back at controller build and falls back to the
+  default snapshot on corrupt/future files, leaving the file untouched until the next save. `main.dart`
+  wires the file-backed store rooted at the app documents directory (`path_provider`), with an
+  honest in-memory fallback when the directory is unavailable; the live account always stays
   authoritative after restore.
 - **Controller (`settings_controller.dart`):** `exportSettingsBackup`, `importSettingsBackup`
   (all-or-nothing with rollback on save failure), `importLegacyAppRon`, `setAutoWeeklyBackup`
@@ -1130,7 +1077,7 @@ Local verification on macOS ARM64 (Flutter `3.41.6` / Dart `3.11.4`):
 | Check | Result |
 |---|---|
 | `flutter analyze --no-pub lib test` | **0 new issues** (5 pre-existing excluded `frb_core_gateway.dart` generated-file errors) |
-| `flutter test --no-pub` (all non-FFI suites incl. new `phase11_settings_backup_updates_about_test.dart`) | **149/149 PASS** (+20 Phase 11C tests) |
+| `flutter test --no-pub` (all non-FFI suites incl. new `phase11_settings_backup_updates_about_test.dart`) | **150/150 PASS** (+21 Phase 11C tests) |
 | Backup round trip lossless for every preference field; envelope secret-free | **PASS** |
 | Tampered/truncated/wrong-app/future-schema rejection; idempotent double restore | **PASS** |
 | Legacy `app.ron` mapping + garbage rejection; controller rollback on corrupt input and save failure | **PASS** |
@@ -1140,7 +1087,9 @@ Local verification on macOS ARM64 (Flutter `3.41.6` / Dart `3.11.4`):
 | Responsive, High Contrast, RTL, Reduce Motion & foldable hinge matrix across Advanced/Updates/About | **PASS** (0 overflows, 0 exceptions) |
 | 10 Hz rebuild isolation on the Advanced pane (`debugOnRebuildDirtyWidget`, 20 ticks) | **0 rebuilds** |
 | Phase 0 source/doc verifier (`python3 docs/migration/verify_phase0.py`) | **21/21 PASS** |
+| Independent subagent review (crux-alpha-free#max) | **PASS** after fixes: removed duplicate `[48]` QA section, wired `FileSettingsDiskStore` at the app root via `path_provider`, `Semantics(label:)` on summary lines and the dismissed-update notice, legacy adapter rejects all-unknown-key files, `schemaVersion < 1` rejected, write-first persistence, effects applied from the committed snapshot |
 
-**Gate status:** Phase 11C Backup/Updates/About automated gate **CLOSED** locally. Real file-store
-hydration on device (needs the app documents directory), the weekly scheduler tick, and the store
-update feed remain **OPEN** for later phases.
+**Gate status:** Phase 11C Backup/Updates/About automated gate **CLOSED** locally. The file-backed
+store is wired at the app root (`main.dart`, documents directory via `path_provider`); real-device
+restart survival, the weekly scheduler tick, and the store update feed remain **OPEN** for later
+phases.

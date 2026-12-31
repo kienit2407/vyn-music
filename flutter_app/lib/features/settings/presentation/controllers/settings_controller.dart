@@ -710,11 +710,13 @@ class SettingsController extends StateNotifier<SettingsUiState> {
     final next = restored.copyWith(account: state.snapshot.account);
     final ok = await _commit(next, notice: notice);
     if (!ok) return false;
-    _effects.applyPlayback(state.snapshot.playback);
-    _effects.applyNowPlayingAppearance(state.snapshot.nowPlayingAppearance);
+    // Apply effects from the snapshot that was just committed, not from a
+    // possibly newer state a concurrent mutation may have produced.
+    _effects.applyPlayback(next.playback);
+    _effects.applyNowPlayingAppearance(next.nowPlayingAppearance);
     _effects.applyAppearance(
-      state.snapshot.appearance,
-      ThemeLibrary.customPresets(state.snapshot.appearance.customThemeJson),
+      next.appearance,
+      ThemeLibrary.customPresets(next.appearance.customThemeJson),
     );
     return true;
   }

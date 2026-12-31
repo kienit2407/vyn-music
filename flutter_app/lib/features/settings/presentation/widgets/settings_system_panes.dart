@@ -318,13 +318,11 @@ class _UpdatesSettingsPaneState extends ConsumerState<UpdatesSettingsPane> {
         ),
         if (dismissed != null) ...[
           const SizedBox(height: 10),
-          ExcludeSemantics(
-            child: Text(
-              'The update notice for v$dismissed was dismissed once and will '
-              'not show again until a manual check finds a newer version.',
-              style: theme.typography.bodySmall.copyWith(
-                color: vynSettingsInk(theme, theme.colors.textSecondary),
-              ),
+          Text(
+            'The update notice for v$dismissed was dismissed once and will '
+            'not show again until a manual check finds a newer version.',
+            style: theme.typography.bodySmall.copyWith(
+              color: vynSettingsInk(theme, theme.colors.textSecondary),
             ),
           ),
         ],
@@ -438,34 +436,36 @@ class _SysSummaryLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = VynTheme.of(context);
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          flex: 2,
-          child: ExcludeSemantics(
-            child: Text(
-              label,
-              style: theme.typography.bodySmall.copyWith(
-                color: vynSettingsInk(theme, theme.colors.textSecondary),
+    return Semantics(
+      container: true,
+      label: '$label: $value',
+      child: ExcludeSemantics(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              flex: 2,
+              child: Text(
+                label,
+                style: theme.typography.bodySmall.copyWith(
+                  color: vynSettingsInk(theme, theme.colors.textSecondary),
+                ),
               ),
             ),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          flex: 3,
-          child: ExcludeSemantics(
-            child: Text(
-              value,
-              style: theme.typography.body.copyWith(
-                color: vynSettingsInk(theme, theme.colors.textPrimary),
-                fontWeight: FontWeight.w600,
+            const SizedBox(width: 8),
+            Expanded(
+              flex: 3,
+              child: Text(
+                value,
+                style: theme.typography.body.copyWith(
+                  color: vynSettingsInk(theme, theme.colors.textPrimary),
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
-          ),
+          ],
         ),
-      ],
+      ),
     );
   }
 }

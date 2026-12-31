@@ -177,6 +177,13 @@ void main() {
       final result = SettingsBackupCodec.decode(future);
       expect(result, isA<SettingsBackupRejected>());
       expect((result as SettingsBackupRejected).reason, contains('newer'));
+      final ancient = SettingsBackupCodec
+          .encode(_modifiedSnapshot())
+          .replaceFirst('"schemaVersion": 1', '"schemaVersion": 0');
+      final ancientResult = SettingsBackupCodec.decode(ancient);
+      expect(ancientResult, isA<SettingsBackupRejected>());
+      expect((ancientResult as SettingsBackupRejected).reason,
+          contains('1 or newer'));
     });
 
     test('restore is idempotent: same backup twice leaves state identical',
@@ -215,6 +222,15 @@ void main() {
       expect(SettingsLegacyRonAdapter.convert(''), isNull);
       expect(SettingsLegacyRonAdapter.convert('not settings at all'), isNull);
       expect(SettingsLegacyRonAdapter.convert('AppSettings()'), isNull);
+    });
+
+    test('a file whose keys are all unrecognized yields null', () {
+      expect(
+        SettingsLegacyRonAdapter.convert(
+          'AppSettings(\n    "window_width": "1280",\n    "close_to_tray": "1",\n)',
+        ),
+        isNull,
+      );
     });
   });
 
