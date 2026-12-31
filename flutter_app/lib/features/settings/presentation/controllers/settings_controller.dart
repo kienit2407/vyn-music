@@ -10,6 +10,7 @@ import '../../domain/entities/settings_tab.dart';
 import '../../domain/repositories/settings_repository.dart';
 import '../../domain/services/settings_backup.dart';
 import '../../domain/services/settings_legacy_ron.dart';
+import '../../domain/services/settings_updates.dart';
 import 'theme_library.dart';
 
 @immutable
@@ -22,6 +23,8 @@ class SettingsUiState {
     this.pendingSignOutConfirmation = false,
     this.noticeMessage,
     this.errorMessage,
+    this.lastLegacyMigrationReport,
+    this.lastUpdateEvaluation,
   });
 
   final SettingsSnapshotEntity snapshot;
@@ -31,6 +34,8 @@ class SettingsUiState {
   final bool pendingSignOutConfirmation;
   final String? noticeMessage;
   final String? errorMessage;
+  final LegacyRonMigrationReport? lastLegacyMigrationReport;
+  final UpdateEvaluationResult? lastUpdateEvaluation;
 
   SettingsUiState copyWith({
     SettingsSnapshotEntity? snapshot,
@@ -42,6 +47,10 @@ class SettingsUiState {
     bool clearNotice = false,
     String? errorMessage,
     bool clearError = false,
+    LegacyRonMigrationReport? lastLegacyMigrationReport,
+    bool clearLegacyMigrationReport = false,
+    UpdateEvaluationResult? lastUpdateEvaluation,
+    bool clearUpdateEvaluation = false,
   }) {
     return SettingsUiState(
       snapshot: snapshot ?? this.snapshot,
@@ -52,6 +61,12 @@ class SettingsUiState {
           pendingSignOutConfirmation ?? this.pendingSignOutConfirmation,
       noticeMessage: clearNotice ? null : (noticeMessage ?? this.noticeMessage),
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
+      lastLegacyMigrationReport: clearLegacyMigrationReport
+          ? null
+          : (lastLegacyMigrationReport ?? this.lastLegacyMigrationReport),
+      lastUpdateEvaluation: clearUpdateEvaluation
+          ? null
+          : (lastUpdateEvaluation ?? this.lastUpdateEvaluation),
     );
   }
 
@@ -65,7 +80,9 @@ class SettingsUiState {
           other.searchQuery == searchQuery &&
           other.pendingSignOutConfirmation == pendingSignOutConfirmation &&
           other.noticeMessage == noticeMessage &&
-          other.errorMessage == errorMessage;
+          other.errorMessage == errorMessage &&
+          other.lastLegacyMigrationReport == lastLegacyMigrationReport &&
+          other.lastUpdateEvaluation == lastUpdateEvaluation;
 
   @override
   int get hashCode => Object.hash(
@@ -76,6 +93,8 @@ class SettingsUiState {
     pendingSignOutConfirmation,
     noticeMessage,
     errorMessage,
+    lastLegacyMigrationReport,
+    lastUpdateEvaluation,
   );
 }
 
@@ -563,6 +582,15 @@ class SettingsController extends StateNotifier<SettingsUiState> {
       }
       custom.add(existing);
     }
+    if (!replaced && custom.length >= ThemeLibrary.maxCustomThemes) {
+      state = state.copyWith(
+        errorMessage:
+            'Custom theme limit reached (${ThemeLibrary.maxCustomThemes}). '
+            'Delete an existing custom theme before importing another.',
+        clearNotice: true,
+      );
+      return false;
+    }
     custom.add(validation.canonicalJson!);
     final next = appearance.copyWith(
       customThemeJson: custom,
@@ -687,19 +715,24 @@ class SettingsController extends StateNotifier<SettingsUiState> {
     };
   }
 
-  /// Imports a legacy eframe `app.ron` settings file, mapping the keys that
-  /// exist in the Flutter snapshot and ignoring the rest.
+  /// Imports a legacy eframe `app.ron` settings file, producing an honest
+  /// per-category [LegacyRonMigrationReport] and requiring re-authentication
+  /// whenever legacy session/auth keys are detected (never transfers legacy
+  /// cookies/tokens across sandboxes).
   Future<bool> importLegacyAppRon(String source) async {
-    final snapshot = SettingsLegacyRonAdapter.convert(source);
-    if (snapshot == null) {
+    final report = SettingsLegacyRonAdapter.migrate(source);
+    if (report == null) {
       return _rejectImport(
         'Could not read this legacy app.ron file: no recognizable settings.',
       );
     }
-    return _applyRestored(
-      snapshot,
-      notice: 'Imported legacy app.ron settings.',
+    final ok = await _applyRestored(
+      report.snapshot,
+      notice: report.summaryMessage,
     );
+    if (!ok) return false;
+    state = state.copyWith(lastLegacyMigrationReport: report);
+    return true;
   }
 
   Future<bool> _applyRestored(
@@ -735,6 +768,25 @@ class SettingsController extends StateNotifier<SettingsUiState> {
   );
 
   // ---- Updates --------------------------------------------------------------
+
+  /// Evaluates [candidate] against [environment] enforcing Store vs Sideload
+  /// labeling, ABI/min-OS compatibility, stable vs pre-release filtering,
+  /// dismiss-once vs manual-check rules, and hard downgrade blocking.
+  UpdateEvaluationResult checkForUpdates({
+    required DeviceUpdateEnvironment environment,
+    required ReleaseCandidateEntity? candidate,
+    required bool isManualCheck,
+  }) {
+    final result = UpdatePolicyEvaluator.evaluate(
+      environment: environment,
+      candidate: candidate,
+      preReleaseOptIn: state.snapshot.preReleaseUpdatesOptIn,
+      dismissedVersion: state.snapshot.dismissedUpdateVersion,
+      isManualCheck: isManualCheck,
+    );
+    state = state.copyWith(lastUpdateEvaluation: result);
+    return result;
+  }
 
   /// Dismisses the update notice for [version] once (never again auto-shown
   /// for that version; a manual check still surfaces it).

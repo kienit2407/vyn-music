@@ -13,7 +13,7 @@ abstract interface class SettingsDiskStore {
   /// Returns the stored envelope, or `null` when nothing is stored yet.
   String? readSettingsFile();
 
-  /// Persists [contents] atomically enough for settings: write then done.
+  /// Persists [contents] atomically via write-to-temp + rename.
   void writeSettingsFile(String contents);
 }
 
@@ -35,6 +35,7 @@ class FileSettingsDiskStore implements SettingsDiskStore {
   final Directory directory;
 
   File get _file => File('${directory.path}/settings_backup.json');
+  File get _tmpFile => File('${directory.path}/settings_backup.json.tmp');
 
   @override
   String? readSettingsFile() {
@@ -52,6 +53,17 @@ class FileSettingsDiskStore implements SettingsDiskStore {
     if (!directory.existsSync()) {
       directory.createSync(recursive: true);
     }
-    _file.writeAsStringSync(contents, flush: true);
+    final tmp = _tmpFile;
+    try {
+      tmp.writeAsStringSync(contents, flush: true);
+      tmp.renameSync(_file.path);
+    } catch (_) {
+      if (tmp.existsSync()) {
+        try {
+          tmp.deleteSync();
+        } catch (_) {}
+      }
+      rethrow;
+    }
   }
 }

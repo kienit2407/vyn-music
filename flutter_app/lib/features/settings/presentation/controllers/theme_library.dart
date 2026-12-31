@@ -26,6 +26,12 @@ class ThemeImportValidation {
 /// Pure lookup/validation helpers for the 30 bundled presets plus custom
 /// lossless theme JSON payloads.
 abstract final class ThemeLibrary {
+  /// Safety cap for a single imported theme JSON payload (256 KiB UTF-8).
+  static const int maxThemeJsonBytes = 256 * 1024;
+
+  /// Upper bound on stored custom theme presets to prevent unbounded bloat.
+  static const int maxCustomThemes = 50;
+
   static final RegExp _customIdPattern = RegExp(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$');
 
   /// Parses persisted custom theme JSON payloads, safely skipping invalid ones.
@@ -93,6 +99,11 @@ abstract final class ThemeLibrary {
     if (trimmed.isEmpty) {
       return const ThemeImportValidation.rejected(
         'Paste theme JSON before importing.',
+      );
+    }
+    if (utf8.encode(trimmed).length > maxThemeJsonBytes) {
+      return const ThemeImportValidation.rejected(
+        'Theme JSON exceeds the 256 KiB size limit.',
       );
     }
     Object? decoded;

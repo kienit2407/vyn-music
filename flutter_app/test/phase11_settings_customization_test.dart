@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:vyn_flutter/app/app.dart';
 import 'package:vyn_flutter/app/providers/core_providers.dart';
 import 'package:vyn_flutter/app/router/app_router.dart';
+import 'package:vyn_flutter/core/bridge/core_gateway.dart';
 import 'package:vyn_flutter/design_system/design_system.dart';
 import 'package:vyn_flutter/features/settings/data/repositories/local_settings_repository.dart';
 import 'package:vyn_flutter/features/settings/data/services/app_icon_platform_bridge.dart';
@@ -1040,6 +1041,92 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
       }
       expect(rebuilds, 0);
+    });
+
+    testWidgets(
+      'live-switches all 30 bundled presets and all 5 original fonts while actively playing with zero playback interruption',
+      (tester) async {
+        final gateway = FakeCoreGateway();
+        addTearDown(gateway.dispose);
+        final router = createAppRouter(initialLocation: AppRoutes.settings);
+        addTearDown(router.dispose);
+        expect(bundledPresets.length, 30);
+
+        tester.view.physicalSize = const Size(744, 1133);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              coreGatewayProvider.overrideWithValue(gateway),
+              appRouterProvider.overrideWithValue(router),
+              bundledPresetsProvider.overrideWith((_) async => bundledPresets),
+            ],
+            child: const VynApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        const track = TrackEntity(id: 'vyn_live_01', title: 'Live Theme Study');
+        gateway.emitPlayingTrack(track);
+        await tester.pumpAndSettle();
+
+        final container = ProviderScope.containerOf(
+          tester.element(find.byType(SettingsScreen)),
+        );
+        final beforePlayback = container.read(playbackProvider);
+        expect(beforePlayback.status, PlaybackStatus.playing);
+        expect(beforePlayback.currentTrack?.id, track.id);
+
+        final ctrl = container.read(settingsControllerProvider.notifier);
+        for (final preset in bundledPresets) {
+          await ctrl.setThemePreset(preset.id);
+          await tester.pump();
+          expect(container.read(activeThemeProvider).preset.id, preset.id);
+        }
+        for (final choice in SettingsFontChoice.values) {
+          await ctrl.setFontOverride(choice);
+          await tester.pump();
+          expect(
+            container.read(activeThemeProvider).typography.fontFamily.displayName,
+            choice.displayName,
+          );
+        }
+
+        final afterPlayback = container.read(playbackProvider);
+        expect(afterPlayback.status, PlaybackStatus.playing);
+        expect(afterPlayback.currentTrack?.id, track.id);
+        expect(afterPlayback.generation, beforePlayback.generation);
+      },
+    );
+  });
+
+  group('Phase 11 [47] Theme JSON size cap', () {
+    test('rejects theme JSON exceeding 256 KiB without mutating state', () async {
+      final hugeBlurb = 'x' * (ThemeLibrary.maxThemeJsonBytes + 1024);
+      final hugeJson = jsonEncode({
+        'id': 'oversized-theme',
+        'name': 'Oversized Theme',
+        'blurb': hugeBlurb,
+      });
+      final validation = ThemeLibrary.validateImport(hugeJson);
+      expect(validation.isAccepted, isFalse);
+      expect(validation.error, contains('256 KiB'));
+
+      final gateway = FakeCoreGateway();
+      addTearDown(gateway.dispose);
+      final container = ProviderContainer(
+        overrides: [coreGatewayProvider.overrideWithValue(gateway)],
+      );
+      addTearDown(container.dispose);
+      final ctrl = container.read(settingsControllerProvider.notifier);
+      final before = container.read(settingsControllerProvider).snapshot;
+      expect(await ctrl.importCustomTheme(hugeJson), isFalse);
+      expect(container.read(settingsControllerProvider).snapshot, before);
     });
   });
 

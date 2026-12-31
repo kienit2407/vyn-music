@@ -14,6 +14,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../design_system/design_system.dart';
 import '../../domain/services/settings_backup.dart';
+import '../../domain/services/settings_legacy_ron.dart';
+import '../../domain/services/settings_updates.dart';
 import '../providers/settings_providers.dart';
 import 'settings_common_widgets.dart';
 
@@ -97,7 +99,10 @@ class _AdvancedSettingsPaneState extends ConsumerState<AdvancedSettingsPane> {
     if (!mounted) return;
     if (ok) {
       _legacyController.clear();
-      _showLocal('Imported legacy app.ron settings.');
+      final report = ref.read(settingsControllerProvider).lastLegacyMigrationReport;
+      _showLocal(
+        report?.summaryMessage ?? 'Imported legacy app.ron settings.',
+      );
     } else {
       _showLocal(
         'Legacy import rejected: nothing was changed. See the banner above.',
@@ -185,6 +190,44 @@ class _AdvancedSettingsPaneState extends ConsumerState<AdvancedSettingsPane> {
           semanticLabel: 'Import legacy app.ron settings',
           onPressed: _importLegacy,
         ),
+        if (uiState.lastLegacyMigrationReport != null) ...[
+          const SizedBox(height: 12),
+          DecoratedBox(
+            key: const Key('settings-legacy-report'),
+            decoration: BoxDecoration(
+              color: theme.colors.surface,
+              borderRadius: BorderRadius.circular(
+                theme.radii.card.clamp(12.0, 20.0),
+              ),
+              border: Border.all(color: theme.colors.divider, width: 1.0),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(14.0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final item in uiState.lastLegacyMigrationReport!.items) ...[
+                    _SysSummaryLine(
+                      label: '${item.category} (${item.status.label})',
+                      value: item.detail,
+                    ),
+                    const SizedBox(height: 6),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          if (uiState.lastLegacyMigrationReport!.requiresSignInAgain) ...[
+            const SizedBox(height: 8),
+            const SettingsInlineBanner(
+              key: Key('settings-legacy-reauth-banner'),
+              message:
+                  'Legacy account session could not be transferred across app '
+                  'sandboxes. Please sign in again via Account settings.',
+              tone: SettingsBannerTone.policy,
+            ),
+          ],
+        ],
         const SizedBox(height: 16),
         SettingsToggleRow(
           title: 'Weekly automatic backup',
@@ -220,12 +263,21 @@ class UpdatesSettingsPane extends ConsumerStatefulWidget {
 
 class _UpdatesSettingsPaneState extends ConsumerState<UpdatesSettingsPane> {
   String? _localMessage;
+  bool _localError = false;
 
   void _checkForUpdates() {
+    final env = ref.read(updateEnvironmentProvider);
+    final candidate = ref.read(updateCandidateProvider);
+    final eval = ref.read(settingsControllerProvider.notifier).checkForUpdates(
+      environment: env,
+      candidate: candidate,
+      isManualCheck: true,
+    );
     setState(() {
-      _localMessage =
-          'Checked for updates: you are on the latest version '
-          '(${VynAppInfo.version}, build ${VynAppInfo.build}).';
+      _localMessage = eval.message;
+      _localError =
+          eval.outcome == UpdateCheckOutcomeKind.downgradeBlocked ||
+          eval.outcome == UpdateCheckOutcomeKind.incompatibleAbiOrOs;
     });
   }
 
@@ -234,7 +286,9 @@ class _UpdatesSettingsPaneState extends ConsumerState<UpdatesSettingsPane> {
     final theme = VynTheme.of(context);
     final uiState = ref.watch(settingsControllerProvider);
     final controller = ref.read(settingsControllerProvider.notifier);
+    final env = ref.watch(updateEnvironmentProvider);
     final dismissed = uiState.snapshot.dismissedUpdateVersion;
+    final lastEval = uiState.lastUpdateEvaluation;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -253,36 +307,36 @@ class _UpdatesSettingsPaneState extends ConsumerState<UpdatesSettingsPane> {
             ),
             border: Border.all(color: theme.colors.divider, width: 1.0),
           ),
-          child: const Padding(
-            padding: EdgeInsets.all(14.0),
+          child: Padding(
+            padding: const EdgeInsets.all(14.0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _SysSummaryLine(
                   label: 'Installed version',
-                  value: '${VynAppInfo.version} (build ${VynAppInfo.build})',
+                  value:
+                      '${env.currentVersion} (build ${env.currentBuildNumber})',
                 ),
-                SizedBox(height: 6),
+                const SizedBox(height: 6),
                 _SysSummaryLine(
                   label: 'Install channel',
-                  value:
-                      '${VynAppInfo.channel} — this build is not listed in a '
-                      'store, so updates are checked manually.',
+                  value: env.distributionChannel.isStore
+                      ? '${env.distributionChannel.label} — updates are managed by the store.'
+                      : '${env.distributionChannel.label} — this build is not listed in a store, so updates are checked manually.',
                 ),
-                SizedBox(height: 6),
+                const SizedBox(height: 6),
                 _SysSummaryLine(
                   label: 'ABI / minimum OS',
                   value:
-                      'Checked at install: universal APK (no ABI filter), '
-                      'Android 8.0+ (minSdk 26) / iOS 17+. A mismatched '
-                      'package is never installed over this one.',
+                      '${env.abiAndMinOsSummary}. Android API 26+ (arm64-v8a / '
+                      'armeabi-v7a) and iOS 17.0+ are verified before install.',
                 ),
-                SizedBox(height: 6),
-                _SysSummaryLine(
+                const SizedBox(height: 6),
+                const _SysSummaryLine(
                   label: 'Downgrade protection',
                   value:
-                      'On — an older version or backup never silently '
-                      'overwrites newer settings.',
+                      'On — older app versions and future backup schemas are '
+                      'blocked from overwriting this install.',
                 ),
               ],
             ),
@@ -307,6 +361,18 @@ class _UpdatesSettingsPaneState extends ConsumerState<UpdatesSettingsPane> {
               filled: true,
               onPressed: _checkForUpdates,
             ),
+            if (lastEval != null &&
+                lastEval.outcome == UpdateCheckOutcomeKind.updateAvailable &&
+                lastEval.candidate != null)
+              _SysPillButton(
+                buttonKey: const Key('settings-updates-dismiss-once'),
+                label: 'Dismiss once',
+                semanticLabel:
+                    'Dismiss update notice for v${lastEval.candidate!.version} once',
+                onPressed: () {
+                  controller.dismissUpdate(lastEval.candidate!.version);
+                },
+              ),
             if (dismissed != null)
               _SysPillButton(
                 buttonKey: const Key('settings-updates-clear-dismissal'),
@@ -329,8 +395,11 @@ class _UpdatesSettingsPaneState extends ConsumerState<UpdatesSettingsPane> {
         if (_localMessage != null) ...[
           const SizedBox(height: 12),
           SettingsInlineBanner(
+            key: const Key('settings-updates-result-banner'),
             message: _localMessage!,
-            tone: SettingsBannerTone.info,
+            tone: _localError
+                ? SettingsBannerTone.error
+                : SettingsBannerTone.info,
             onDismiss: () => setState(() => _localMessage = null),
           ),
         ],

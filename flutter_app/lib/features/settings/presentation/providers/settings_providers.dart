@@ -13,6 +13,7 @@ import '../../data/services/settings_disk_store.dart';
 import '../../domain/entities/settings_appearance.dart';
 import '../../domain/entities/settings_preferences.dart';
 import '../../domain/repositories/settings_repository.dart';
+import '../../domain/services/settings_updates.dart';
 import '../controllers/settings_controller.dart';
 import '../controllers/theme_library.dart';
 
@@ -48,6 +49,17 @@ final accountOAuthEntitlementProvider = Provider<AccountAuthEntitlement>(
 /// this provider with a fake implementation.
 final appIconPlatformBridgeProvider = Provider<AppIconPlatformBridge>(
   (ref) => const MethodChannelAppIconBridge(),
+);
+
+/// Installed distribution/ABI/OS environment for honest update policy checks.
+final updateEnvironmentProvider = Provider<DeviceUpdateEnvironment>(
+  (ref) => const DeviceUpdateEnvironment(),
+);
+
+/// Latest release candidate from an authorized update feed (`null` when no
+/// external update endpoint is configured in this build).
+final updateCandidateProvider = Provider<ReleaseCandidateEntity?>(
+  (ref) => null,
 );
 
 VynFontFamily? _vynFont(SettingsFontChoice? choice) => switch (choice) {

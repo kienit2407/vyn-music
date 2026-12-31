@@ -1088,8 +1088,9 @@ Local verification on macOS ARM64 (Flutter `3.41.6` / Dart `3.11.4`):
 | 10 Hz rebuild isolation on the Advanced pane (`debugOnRebuildDirtyWidget`, 20 ticks) | **0 rebuilds** |
 | Phase 0 source/doc verifier (`python3 docs/migration/verify_phase0.py`) | **21/21 PASS** |
 | Independent subagent review (crux-alpha-free#max) | **PASS** after fixes: removed duplicate `[48]` QA section, wired `FileSettingsDiskStore` at the app root via `path_provider`, `Semantics(label:)` on summary lines and the dismissed-update notice, legacy adapter rejects all-unknown-key files, `schemaVersion < 1` rejected, write-first persistence, effects applied from the committed snapshot |
+| Cross-review hardening (`[48]` follow-up; Antigravity + Qwen4-35B `read_only` PASS) | **157/157 PASS** (+7 tests), `flutter analyze` **0 issues**, `verify_phase0.py` **21/21 PASS**: added 256 KiB theme JSON & 50-theme caps, 2 MiB backup cap + bounds clamping (`crossfadeSeconds`, `animationSpeed`, `appFontScale`, `languageCode`, `selectedAppIconId`) + connection privilege-escalation lock + recursive secret-key & sensitive OS path redaction, atomic temp+rename `FileSettingsDiskStore`, 6-category `LegacyRonMigrationReport` with `requiresSignInAgain` on legacy session/cookie detection, pure-Dart `UpdatePolicyEvaluator` (Store vs Sideload, `arm64-v8a`/`armeabi-v7a` ABI & API 26 / iOS 17.0 checks, stable/pre-release, dismiss-once vs manual-check, hard downgrade block), and live 30-theme + 5-font switch test during active playback (0 playback interruption) |
 
-**Gate status:** Phase 11C Backup/Updates/About automated gate **CLOSED** locally. The file-backed
+**Gate status:** Phase 11C Backup/Updates/About automated gate **CLOSED** locally (157/157 non-FFI tests PASS). The file-backed
 store is wired at the app root (`main.dart`, documents directory via `path_provider`); real-device
 restart survival, the weekly scheduler tick, and the store update feed remain **OPEN** for later
 phases.
