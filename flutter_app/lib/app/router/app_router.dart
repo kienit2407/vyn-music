@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../design_system/design_system.dart';
+import '../../features/audio/presentation/screens/audio_dsp_screen.dart';
 import '../../features/discovery/presentation/screens/album_detail_screen.dart';
 import '../../features/discovery/presentation/screens/artist_detail_screen.dart';
 import '../../features/discovery/presentation/screens/playlist_detail_screen.dart';
@@ -34,6 +35,7 @@ abstract final class AppRoutes {
   static const String libraryRecognized = '/library/recognized';
   static const String libraryRecap = '/library/recap';
   static const String nowPlaying = '/now-playing';
+  static const String audioDsp = '/audio';
   static const String queue = '/queue';
   static const String settings = '/settings';
   static const String albumPath = '/album/:id';
@@ -76,6 +78,7 @@ abstract final class AppRoutes {
         'recognized' => libraryRecognized,
         'recap' => libraryRecap,
         'now-playing' => nowPlaying,
+        'audio' => audioDsp,
         'queue' => queue,
         'settings' => settings,
         _ => home,
@@ -100,6 +103,7 @@ abstract final class AppRoutes {
       libraryRecognized ||
       libraryRecap ||
       nowPlaying ||
+      audioDsp ||
       queue ||
       settings => path,
       _ => home,
@@ -253,12 +257,28 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.home}) {
           child: NowPlayingScreen(
             karaokePaneBuilder: (_) => const KaraokeLyricsPane(),
             queuePaneBuilder: (_) => const VynQueuePane(),
+            onOpenAudioDsp: () => GoRouter.of(context).push(AppRoutes.audioDsp),
             onCollapse: () {
               final router = GoRouter.of(context);
               if (router.canPop()) {
                 router.pop();
               } else {
                 router.go(AppRoutes.home);
+              }
+            },
+          ),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.audioDsp,
+        pageBuilder: (context, state) => NoTransitionPage(
+          child: AudioDspScreen(
+            onBack: () {
+              final router = GoRouter.of(context);
+              if (router.canPop()) {
+                router.pop();
+              } else {
+                router.go(AppRoutes.nowPlaying);
               }
             },
           ),
@@ -484,6 +504,7 @@ class _VynAppShellScaffoldState extends State<_VynAppShellScaffold> {
       key: const Key('vyn-expandable-player-host'),
       karaokePaneBuilder: (_) => const KaraokeLyricsPane(),
       queuePaneBuilder: (_) => const VynQueuePane(),
+      onOpenAudioDsp: () => GoRouter.of(context).push(AppRoutes.audioDsp),
       shellBuilder: (
         context,
         expandPlayer,

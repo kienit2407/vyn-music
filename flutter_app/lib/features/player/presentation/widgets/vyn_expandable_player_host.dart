@@ -28,6 +28,7 @@ class VynExpandablePlayerHost extends ConsumerStatefulWidget {
     required this.shellBuilder,
     this.karaokePaneBuilder,
     this.queuePaneBuilder,
+    this.onOpenAudioDsp,
     this.onProgressChanged,
   });
 
@@ -43,6 +44,7 @@ class VynExpandablePlayerHost extends ConsumerStatefulWidget {
 
   final WidgetBuilder? karaokePaneBuilder;
   final WidgetBuilder? queuePaneBuilder;
+  final VoidCallback? onOpenAudioDsp;
   final ValueChanged<double>? onProgressChanged;
 
   @override
@@ -245,6 +247,7 @@ class VynExpandablePlayerHostState
                                 opacity: (t * 2.2).clamp(0.0, 1.0),
                                 child: NowPlayingScreen(
                                   onCollapse: collapse,
+                                  onOpenAudioDsp: widget.onOpenAudioDsp,
                                   onHeaderDragStart: _handleVerticalDragStart,
                                   onHeaderDragUpdate: (d) =>
                                       _handleVerticalDragUpdate(d, travel),
