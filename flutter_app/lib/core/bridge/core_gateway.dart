@@ -1,7 +1,8 @@
-/// Pure-Dart domain port to the Rust core. Widgets and providers depend on this
-/// interface only, never on flutter_rust_bridge generated code.
-enum PlaybackStatus { idle, buffering, playing, paused, ended, error }
+import '../../features/player/domain/entities/playback_state.dart';
 
+export '../../features/player/domain/entities/playback_state.dart';
+
+/// Backward-compatible compact view used by Phase 4 smoke tests.
 class CoreTrack {
   const CoreTrack({
     required this.id,
@@ -12,6 +13,12 @@ class CoreTrack {
   final String id;
   final String title;
   final int? durationSeconds;
+
+  TrackEntity toEntity() => TrackEntity(
+        id: id,
+        title: title,
+        durationSeconds: durationSeconds,
+      );
 }
 
 class CoreSnapshot {
@@ -53,30 +60,102 @@ class CoreSnapshot {
   }
 }
 
+/// Pure-Dart low-level port to the Rust core bridge.
+/// Repositories depend on this interface; widgets NEVER call it directly.
 abstract interface class CoreGateway {
-  /// Starts (or idempotently re-attaches to) the single Rust playback owner.
+  Future<SessionBootstrapEntity> initializeSession({
+    required String dataDir,
+    String? localMediaDir,
+    int? decodeChunkPaceMs,
+  });
+
+  /// Convenience wrapper kept for Phase 4 smoke test compatibility.
   Future<void> initialize({
     required String dataDir,
     String? localMediaDir,
     int? decodeChunkPaceMs,
   });
 
-  /// Plays a list of tracks starting at [startIndex].
-  Future<void> playTracks(
-    List<CoreTrack> tracks, {
+  Future<CommandAckEntity> restoreSession({int cmdId = 0});
+
+  Future<PlaybackEntity> getPlaybackSnapshot();
+
+  Future<QueueEntity> getQueueSnapshot();
+
+  Future<CommandAckEntity> playTracks(
+    List<TrackEntity> tracks, {
     int startIndex = 0,
+    int cmdId = 0,
+    CommandOrigin source = CommandOrigin.ui,
+    int? expectedRevision,
+  });
+
+  Future<CommandAckEntity> play({
+    int cmdId = 0,
+    CommandOrigin source = CommandOrigin.ui,
+  });
+
+  Future<CommandAckEntity> pause({
+    int cmdId = 0,
+    CommandOrigin source = CommandOrigin.ui,
+  });
+
+  Future<CommandAckEntity> togglePlayPause({
+    int cmdId = 0,
+    CommandOrigin source = CommandOrigin.ui,
+  });
+
+  Future<CommandAckEntity> seek(
+    int positionMs, {
+    int cmdId = 0,
+    CommandOrigin source = CommandOrigin.ui,
+  });
+
+  Future<CommandAckEntity> nextTrack({
+    int cmdId = 0,
+    CommandOrigin source = CommandOrigin.ui,
+  });
+
+  Future<CommandAckEntity> previousTrack({
+    int cmdId = 0,
+    CommandOrigin source = CommandOrigin.ui,
+  });
+
+  Future<CommandAckEntity> moveTrack({
+    required int from,
+    required int gap,
+    int cmdId = 0,
+    int? expectedRevision,
+  });
+
+  Future<CommandAckEntity> removeTrack({
+    required int index,
+    int cmdId = 0,
+    int? expectedRevision,
+  });
+
+  Future<CommandAckEntity> setRepeat(PlaybackRepeatMode mode, {int cmdId = 0});
+
+  Future<CommandAckEntity> setMobileShuffle(
+    MobileShuffleMode mode, {
+    required int seed,
     int cmdId = 0,
   });
 
-  /// Pauses active playback.
-  Future<void> pause({int cmdId = 0});
+  Future<CommandAckEntity> sendLifecycle(
+    AppLifecycleSignal signal, {
+    int cmdId = 0,
+  });
 
-  /// Total decoded PCM frames observed inside Rust (never streamed over Dart FFI).
+  Future<CommandAckEntity> saveSession({int cmdId = 0});
+
   Future<int> observedPcmFrames();
 
-  /// Snapshot on attach, then bounded updates. Rust owns the real clock.
+  /// Bounded stream of canonical domain events pushed by the single Rust owner.
+  Stream<CoreDomainEvent> watchEvents({int capacity = 64});
+
+  /// Compact stream view kept for Phase 4 smoke test compatibility.
   Stream<CoreSnapshot> watch();
 
-  /// Idempotent shutdown persisting state and joining Rust worker threads.
-  Future<void> shutdown();
+  Future<bool> shutdown();
 }

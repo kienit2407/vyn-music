@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +9,20 @@ import 'package:vyn_flutter/core/bridge/core_gateway.dart';
 
 class _FakeGateway implements CoreGateway {
   @override
+  Future<SessionBootstrapEntity> initializeSession({
+    required String dataDir,
+    String? localMediaDir,
+    int? decodeChunkPaceMs,
+  }) async =>
+      const SessionBootstrapEntity(
+        apiVersion: 1,
+        sessionGeneration: 1,
+        alreadyInitialized: false,
+        playback: PlaybackEntity.initial(),
+        queue: QueueEntity.empty(),
+      );
+
+  @override
   Future<void> initialize({
     required String dataDir,
     String? localMediaDir,
@@ -14,17 +30,155 @@ class _FakeGateway implements CoreGateway {
   }) async {}
 
   @override
-  Future<void> playTracks(
-    List<CoreTrack> tracks, {
-    int startIndex = 0,
-    int cmdId = 0,
-  }) async {}
+  Future<CommandAckEntity> restoreSession({int cmdId = 0}) async =>
+      const CommandAckEntity(status: CommandAckStatus.accepted, revision: 1);
 
   @override
-  Future<void> pause({int cmdId = 0}) async {}
+  Future<PlaybackEntity> getPlaybackSnapshot() async =>
+      const PlaybackEntity.initial();
+
+  @override
+  Future<QueueEntity> getQueueSnapshot() async => const QueueEntity.empty();
+
+  @override
+  Future<CommandAckEntity> playTracks(
+    List<TrackEntity> tracks, {
+    int startIndex = 0,
+    int cmdId = 0,
+    CommandOrigin source = CommandOrigin.ui,
+    int? expectedRevision,
+  }) async =>
+      const CommandAckEntity(status: CommandAckStatus.accepted, revision: 1);
+
+  @override
+  Future<CommandAckEntity> play({
+    int cmdId = 0,
+    CommandOrigin source = CommandOrigin.ui,
+  }) async =>
+      const CommandAckEntity(status: CommandAckStatus.accepted, revision: 1);
+
+  @override
+  Future<CommandAckEntity> pause({
+    int cmdId = 0,
+    CommandOrigin source = CommandOrigin.ui,
+  }) async =>
+      const CommandAckEntity(status: CommandAckStatus.accepted, revision: 1);
+
+  @override
+  Future<CommandAckEntity> togglePlayPause({
+    int cmdId = 0,
+    CommandOrigin source = CommandOrigin.ui,
+  }) async =>
+      const CommandAckEntity(status: CommandAckStatus.accepted, revision: 1);
+
+  @override
+  Future<CommandAckEntity> seek(
+    int positionMs, {
+    int cmdId = 0,
+    CommandOrigin source = CommandOrigin.ui,
+  }) async =>
+      const CommandAckEntity(status: CommandAckStatus.accepted, revision: 1);
+
+  @override
+  Future<CommandAckEntity> nextTrack({
+    int cmdId = 0,
+    CommandOrigin source = CommandOrigin.ui,
+  }) async =>
+      const CommandAckEntity(status: CommandAckStatus.accepted, revision: 1);
+
+  @override
+  Future<CommandAckEntity> previousTrack({
+    int cmdId = 0,
+    CommandOrigin source = CommandOrigin.ui,
+  }) async =>
+      const CommandAckEntity(status: CommandAckStatus.accepted, revision: 1);
+
+  @override
+  Future<CommandAckEntity> moveTrack({
+    required int from,
+    required int gap,
+    int cmdId = 0,
+    int? expectedRevision,
+  }) async =>
+      const CommandAckEntity(status: CommandAckStatus.accepted, revision: 1);
+
+  @override
+  Future<CommandAckEntity> removeTrack({
+    required int index,
+    int cmdId = 0,
+    int? expectedRevision,
+  }) async =>
+      const CommandAckEntity(status: CommandAckStatus.accepted, revision: 1);
+
+  @override
+  Future<CommandAckEntity> setRepeat(PlaybackRepeatMode mode, {int cmdId = 0}) async =>
+      const CommandAckEntity(status: CommandAckStatus.accepted, revision: 1);
+
+  @override
+  Future<CommandAckEntity> setMobileShuffle(
+    MobileShuffleMode mode, {
+    required int seed,
+    int cmdId = 0,
+  }) async =>
+      const CommandAckEntity(status: CommandAckStatus.accepted, revision: 1);
+
+  @override
+  Future<CommandAckEntity> sendLifecycle(
+    AppLifecycleSignal signal, {
+    int cmdId = 0,
+  }) async =>
+      const CommandAckEntity(status: CommandAckStatus.accepted, revision: 1);
+
+  @override
+  Future<CommandAckEntity> saveSession({int cmdId = 0}) async =>
+      const CommandAckEntity(status: CommandAckStatus.accepted, revision: 1);
 
   @override
   Future<int> observedPcmFrames() async => 0;
+
+  @override
+  Stream<CoreDomainEvent> watchEvents({int capacity = 64}) =>
+      Stream<CoreDomainEvent>.fromIterable(
+        const [
+          PlaybackEvent(
+            PlaybackEntity(
+              revision: 2,
+              lifecycle: OwnerLifecycle.active,
+              generation: 1,
+              trackEpoch: 1,
+              status: PlaybackStatus.playing,
+              currentIndex: 0,
+              currentTrack: TrackEntity(id: 'aaa12345678', title: 'Smoke Song'),
+              variant: MediaVariant.music,
+              positionMs: 1000,
+              durationMs: 5000,
+              observedMonotonicMs: 100,
+              rate: 1.0,
+              volume: 1.0,
+              repeat: PlaybackRepeatMode.off,
+              shuffled: false,
+              abLoop: null,
+              artworkRevision: 0,
+              artworkRef: null,
+              uiAttached: true,
+              lastError: null,
+            ),
+          ),
+          QueueEvent(
+            QueueEntity(
+              revision: 2,
+              currentIndex: 0,
+              repeat: PlaybackRepeatMode.off,
+              shuffled: false,
+              items: [
+                QueueItemEntity(index: 0, trackId: 'a', title: 'A'),
+                QueueItemEntity(index: 1, trackId: 'b', title: 'B'),
+                QueueItemEntity(index: 2, trackId: 'c', title: 'C'),
+              ],
+            ),
+          ),
+        ],
+      );
 
   @override
   Stream<CoreSnapshot> watch() => Stream.value(
@@ -37,11 +191,12 @@ class _FakeGateway implements CoreGateway {
       );
 
   @override
-  Future<void> shutdown() async {}
+  Future<bool> shutdown() async => true;
 }
 
 void main() {
-  testWidgets('shows state coming from the core gateway', (tester) async {
+  testWidgets('renders state streamed through repository and Riverpod slices',
+      (tester) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [coreGatewayProvider.overrideWithValue(_FakeGateway())],
@@ -52,6 +207,8 @@ void main() {
     await tester.pump();
     expect(find.byKey(const Key('core-state')), findsOneWidget);
     expect(find.textContaining('playing'), findsOneWidget);
+    expect(find.textContaining('Smoke Song'), findsOneWidget);
     expect(find.textContaining('queue: 3'), findsOneWidget);
+    expect(find.text('1000/5000ms'), findsOneWidget);
   });
 }

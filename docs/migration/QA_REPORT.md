@@ -503,3 +503,61 @@ planned Phase 3 core parity engines (`[14]`–`[17]`) pass automated host tests
 and independent adversarial reviews with zero GUI/network dependencies.
 Phase 1 native/device/performance baseline, real mobile DSP/audio-route hooks,
 and Phase 4+ Flutter/FRB/CI host integration remain **OPEN**.
+
+## [18]–[29] Phase 4: Rust–Flutter Bridge, Real Platform Hosts & 2-Crate Consolidation
+
+Completed `crates/vyn_bridge` (language-neutral safe façade + optional `--features frb`
+Flutter Rust Bridge 2.13.0 FFI layer), consolidated the temporary `crates/vyn_bridge_frb`
+crate into `crates/vyn_bridge` so `crates/` maintains a clean 2-crate layout
+(`vyn_core` + `vyn_bridge`), generated and configured real `flutter_app/android/`
+and `flutter_app/ios/` hosts locally (stripping personal Apple `DEVELOPMENT_TEAM`),
+and verified live Rust–Flutter FFI audio decoding and Android split-ABI packaging.
+
+Verified evidence:
+
+| Check | Result |
+|---|---|
+| `vyn_core` default + `mobile-queue` (`rustc 1.100.1`, `--offline --locked`) | **150/150** & **153/153** PASS |
+| `vyn_bridge` default safe features (`--offline --locked`, real WAV lifecycle test) | **1/1** PASS (2-round review PASS) |
+| CI `rust-core` (runs `52946252165`–`52956024957`) | **PASS** |
+| CI `flutter-bridge-ffi` (FRB 2.13.0 codegen + Freezed + `libvyn_bridge*.so` + live WAV FFI test) | **PASS** |
+| CI `android-debug` (cross-compiled `arm64-v8a` + `armeabi-v7a` API 26, verified `.so` inside both APKs) | **PASS** |
+| CI `ios-build` (`macos-15` runner queued in run `52956024957`; gated to `workflow_dispatch` for on-demand runs) | **Pending macOS runner / local Xcode run** |
+| Phase 0 verifier (`verify_phase0.py`) & source baseline (`run_source_baseline.py --current`) | **21/21** & **69/69** PASS |
+
+## [30] Phase 5: Flutter Clean Architecture, Isolated Riverpod Slices, GoRouter & Lifecycle
+
+Implemented Flutter Clean Architecture layers in `flutter_app/lib/`:
+- **Core:** typed privacy-safe `AppFailure` hierarchy (`lib/core/errors/app_failure.dart`),
+  pure-Dart `CoreGateway` port, and `FrbCoreGateway` (sole importer of FRB generated code,
+  normalizing both RPC and stream errors into `AppFailure` with exhaustive enum switches).
+- **Domain (pure Dart, zero Flutter/Riverpod/FRB imports):** `PlaybackEntity`,
+  `PlaybackPositionEntity` (`interpolatedPositionMs`), `QueueEntity`, `TrackEntity`,
+  `CoreDomainEvent` sealed hierarchy, `PlayerRepository`, and `async` UseCases
+  (`PlayTracksUseCase`, `SeekTrackUseCase`, `ReorderQueueUseCase`, `ForwardAppLifecycleUseCase`).
+- **Data & State:** `BridgePlayerRepository` (monotonic `cmdId` starting at 1, synchronous
+  `asyncExpand` event subscription, `ResyncRequiredEvent` snapshot recovery with
+  `SessionClosedFailure`/`NotInitializedFailure` degradation) and `CoreEventDispatcher`
+  fanning a SINGLE Rust stream into isolated `playbackProvider`, `playbackPositionProvider`,
+  `queueProvider`, and `coreSessionProvider` slices with stale-revision and stale-generation fencing.
+- **Navigation & Lifecycle:** `GoRouter` 4-tab `StatefulShellRoute.indexedStack` (`/home`,
+  `/explore`, `/search`, `/library`) + top-level routes (`/now-playing`, `/queue`, `/settings`),
+  `VynDeepLinkRouteInformationParser` normalizing `vyn://<host>` before `GoRouter` strips scheme/host,
+  `/` redirect + `errorBuilder` fallback, and `AppLifecycleBridge` deduplicating Flutter 3.x
+  background transitions and dispatching `uiDetached` on dispose without ever calling `shutdown()`.
+
+Passed 2-round independent adversarial review (`Flutter Clean Architecture & FRB Contract Reviewer`:
+4 blocking concurrency/resync/lifecycle/router defects + 7 hardening items fixed in Round 2 -> **PASS**).
+
+Local verification on macOS ARM64 (Flutter `3.41.6` / Dart `3.11.4`):
+
+| Check | Result |
+|---|---|
+| `flutter analyze --no-pub` (all Phase 5 `lib/` & `test/` targets) | **0 issues** |
+| `flutter test test/core_smoke_test.dart test/phase5_architecture_test.dart` | **8/8 PASS** |
+| Independent review (Round 2) | **PASS** |
+
+**Gate status:** Phase 5 architecture, state isolation, routing, and lifecycle **CLOSED** locally;
+live CI verification (`rust-core` + `flutter-bridge-ffi` with consolidated 2-crate `vyn_bridge`)
+runs on push. Real-device audio/UI QA and iOS unsigned Runner symbol check remain OPEN until
+Phase 6+ / `workflow_dispatch` iOS verification.
