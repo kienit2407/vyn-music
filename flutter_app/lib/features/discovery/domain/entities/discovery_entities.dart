@@ -1,0 +1,515 @@
+/// Pure-Dart Discovery, Explore, Search, and Collection Detail entities
+/// (`MIGRATION_PLAN.md` §3.2, §9, §10.2, §12 Phase 8).
+///
+/// Zero Flutter imports; every entity has deep structural equality so Riverpod
+/// selectors avoid unnecessary rebuilds.
+library;
+
+import '../../../player/domain/entities/playback_state.dart';
+
+/// Filter scope for Search (`MIGRATION_PLAN.md` §9).
+enum SearchScope { all, songs, albums, artists, playlists }
+
+/// Sort modes for Playlist Detail (`FEATURE_PARITY.md` Playlist detail/mutation).
+enum PlaylistSortOrder { custom, titleAsc, durationAsc }
+
+/// Supported link destinations parsed from raw or Markdown links in Search.
+enum DetectedLinkKind { track, album, artist, playlist }
+
+/// Country selector entry for Explore Charts.
+class DiscoveryCountryEntity {
+  const DiscoveryCountryEntity({
+    required this.code,
+    required this.label,
+  });
+
+  final String code;
+  final String label;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DiscoveryCountryEntity &&
+          other.code == code &&
+          other.label == label;
+
+  @override
+  int get hashCode => Object.hash(code, label);
+}
+
+/// Mood / Genre browse tile on Explore.
+class DiscoveryMoodEntity {
+  const DiscoveryMoodEntity({
+    required this.id,
+    required this.title,
+    required this.subtitle,
+    required this.accentArgb,
+  });
+
+  final String id;
+  final String title;
+  final String subtitle;
+  final int accentArgb;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DiscoveryMoodEntity &&
+          other.id == id &&
+          other.title == title &&
+          other.subtitle == subtitle &&
+          other.accentArgb == accentArgb;
+
+  @override
+  int get hashCode => Object.hash(id, title, subtitle, accentArgb);
+}
+
+/// Ranked chart item on Explore Charts.
+class ChartEntryEntity {
+  const ChartEntryEntity({
+    required this.rank,
+    required this.rankDelta,
+    required this.track,
+    required this.accentArgb,
+    this.albumId,
+    this.artistId,
+  });
+
+  final int rank;
+
+  /// Positive = moved up, negative = moved down, 0 = steady.
+  final int rankDelta;
+  final TrackEntity track;
+  final int accentArgb;
+  final String? albumId;
+  final String? artistId;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ChartEntryEntity &&
+          other.rank == rank &&
+          other.rankDelta == rankDelta &&
+          other.track == track &&
+          other.accentArgb == accentArgb &&
+          other.albumId == albumId &&
+          other.artistId == artistId;
+
+  @override
+  int get hashCode =>
+      Object.hash(rank, rankDelta, track, accentArgb, albumId, artistId);
+}
+
+/// Lightweight Album card summary used on Explore, Search, and Artist pages.
+class AlbumSummaryEntity {
+  const AlbumSummaryEntity({
+    required this.id,
+    required this.title,
+    required this.artistId,
+    required this.artistName,
+    required this.year,
+    required this.accentArgb,
+    this.subtitle = '',
+  });
+
+  final String id;
+  final String title;
+  final String artistId;
+  final String artistName;
+  final int year;
+  final int accentArgb;
+  final String subtitle;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AlbumSummaryEntity &&
+          other.id == id &&
+          other.title == title &&
+          other.artistId == artistId &&
+          other.artistName == artistName &&
+          other.year == year &&
+          other.accentArgb == accentArgb &&
+          other.subtitle == subtitle;
+
+  @override
+  int get hashCode =>
+      Object.hash(id, title, artistId, artistName, year, accentArgb, subtitle);
+}
+
+/// Full Album detail payload.
+class AlbumDetailEntity {
+  const AlbumDetailEntity({
+    required this.summary,
+    required this.description,
+    required this.tracks,
+  });
+
+  final AlbumSummaryEntity summary;
+  final String description;
+  final List<TrackEntity> tracks;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AlbumDetailEntity &&
+          other.summary == summary &&
+          other.description == description &&
+          _listEquals(other.tracks, tracks);
+
+  @override
+  int get hashCode => Object.hash(summary, description, Object.hashAll(tracks));
+}
+
+/// Lightweight Artist summary used in Search & Related Artists.
+class ArtistSummaryEntity {
+  const ArtistSummaryEntity({
+    required this.id,
+    required this.name,
+    required this.subtitle,
+    required this.accentArgb,
+  });
+
+  final String id;
+  final String name;
+  final String subtitle;
+  final int accentArgb;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ArtistSummaryEntity &&
+          other.id == id &&
+          other.name == name &&
+          other.subtitle == subtitle &&
+          other.accentArgb == accentArgb;
+
+  @override
+  int get hashCode => Object.hash(id, name, subtitle, accentArgb);
+}
+
+/// Full Artist detail payload including songs already in the listener's local library
+/// (`MIGRATION_PLAN.md` §10.2: "Hiển thị nhạc của nghệ sĩ đã có trong thư viện").
+class ArtistDetailEntity {
+  const ArtistDetailEntity({
+    required this.summary,
+    required this.bio,
+    required this.topTracks,
+    required this.libraryTracks,
+    required this.albums,
+    required this.relatedArtists,
+  });
+
+  final ArtistSummaryEntity summary;
+  final String bio;
+  final List<TrackEntity> topTracks;
+  final List<TrackEntity> libraryTracks;
+  final List<AlbumSummaryEntity> albums;
+  final List<ArtistSummaryEntity> relatedArtists;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ArtistDetailEntity &&
+          other.summary == summary &&
+          other.bio == bio &&
+          _listEquals(other.topTracks, topTracks) &&
+          _listEquals(other.libraryTracks, libraryTracks) &&
+          _listEquals(other.albums, albums) &&
+          _listEquals(other.relatedArtists, relatedArtists);
+
+  @override
+  int get hashCode => Object.hash(
+    summary,
+    bio,
+    Object.hashAll(topTracks),
+    Object.hashAll(libraryTracks),
+    Object.hashAll(albums),
+    Object.hashAll(relatedArtists),
+  );
+}
+
+/// Occurrence-addressed track entry inside a Playlist (supports duplicate tracks).
+class PlaylistTrackEntryEntity {
+  const PlaylistTrackEntryEntity({
+    required this.occurrenceId,
+    required this.track,
+    required this.accentArgb,
+  });
+
+  final String occurrenceId;
+  final TrackEntity track;
+  final int accentArgb;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PlaylistTrackEntryEntity &&
+          other.occurrenceId == occurrenceId &&
+          other.track == track &&
+          other.accentArgb == accentArgb;
+
+  @override
+  int get hashCode => Object.hash(occurrenceId, track, accentArgb);
+}
+
+/// Lightweight Playlist summary used in Explore & Search.
+class PlaylistSummaryEntity {
+  const PlaylistSummaryEntity({
+    required this.id,
+    required this.title,
+    required this.curator,
+    required this.accentArgb,
+    required this.trackCount,
+    this.isEditable = false,
+  });
+
+  final String id;
+  final String title;
+  final String curator;
+  final int accentArgb;
+  final int trackCount;
+  final bool isEditable;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PlaylistSummaryEntity &&
+          other.id == id &&
+          other.title == title &&
+          other.curator == curator &&
+          other.accentArgb == accentArgb &&
+          other.trackCount == trackCount &&
+          other.isEditable == isEditable;
+
+  @override
+  int get hashCode =>
+      Object.hash(id, title, curator, accentArgb, trackCount, isEditable);
+}
+
+/// Full Playlist detail payload.
+class PlaylistDetailEntity {
+  const PlaylistDetailEntity({
+    required this.summary,
+    required this.description,
+    required this.entries,
+  });
+
+  final PlaylistSummaryEntity summary;
+  final String description;
+  final List<PlaylistTrackEntryEntity> entries;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PlaylistDetailEntity &&
+          other.summary == summary &&
+          other.description == description &&
+          _listEquals(other.entries, entries);
+
+  @override
+  int get hashCode => Object.hash(summary, description, Object.hashAll(entries));
+}
+
+/// Explore page snapshot returned for a country + optional mood filter.
+class ExploreFeedEntity {
+  const ExploreFeedEntity({
+    required this.countries,
+    required this.activeCountryCode,
+    required this.activeMoodId,
+    required this.charts,
+    required this.moods,
+    required this.newReleases,
+    required this.featuredPlaylists,
+  });
+
+  final List<DiscoveryCountryEntity> countries;
+  final String activeCountryCode;
+  final String? activeMoodId;
+  final List<ChartEntryEntity> charts;
+  final List<DiscoveryMoodEntity> moods;
+  final List<AlbumSummaryEntity> newReleases;
+  final List<PlaylistSummaryEntity> featuredPlaylists;
+
+  bool get isEmpty =>
+      charts.isEmpty && newReleases.isEmpty && featuredPlaylists.isEmpty;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ExploreFeedEntity &&
+          other.activeCountryCode == activeCountryCode &&
+          other.activeMoodId == activeMoodId &&
+          _listEquals(other.countries, countries) &&
+          _listEquals(other.charts, charts) &&
+          _listEquals(other.moods, moods) &&
+          _listEquals(other.newReleases, newReleases) &&
+          _listEquals(other.featuredPlaylists, featuredPlaylists);
+
+  @override
+  int get hashCode => Object.hash(
+    activeCountryCode,
+    activeMoodId,
+    Object.hashAll(countries),
+    Object.hashAll(charts),
+    Object.hashAll(moods),
+    Object.hashAll(newReleases),
+    Object.hashAll(featuredPlaylists),
+  );
+}
+
+/// Detected Vyn or Markdown link inside a Search query (`MIGRATION_PLAN.md` §10.2).
+class DetectedSearchLinkEntity {
+  const DetectedSearchLinkEntity({
+    required this.kind,
+    required this.targetId,
+    required this.label,
+    required this.rawUrl,
+  });
+
+  final DetectedLinkKind kind;
+  final String targetId;
+  final String label;
+  final String rawUrl;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DetectedSearchLinkEntity &&
+          other.kind == kind &&
+          other.targetId == targetId &&
+          other.label == label &&
+          other.rawUrl == rawUrl;
+
+  @override
+  int get hashCode => Object.hash(kind, targetId, label, rawUrl);
+}
+
+/// Top Result hero entity in Search (`MIGRATION_PLAN.md` §10.2).
+sealed class SearchTopResultEntity {
+  const SearchTopResultEntity();
+}
+
+final class TopTrackResultEntity extends SearchTopResultEntity {
+  const TopTrackResultEntity(this.track, {required this.accentArgb});
+
+  final TrackEntity track;
+  final int accentArgb;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TopTrackResultEntity &&
+          other.track == track &&
+          other.accentArgb == accentArgb;
+
+  @override
+  int get hashCode => Object.hash(track, accentArgb);
+}
+
+final class TopAlbumResultEntity extends SearchTopResultEntity {
+  const TopAlbumResultEntity(this.album);
+
+  final AlbumSummaryEntity album;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TopAlbumResultEntity && other.album == album;
+
+  @override
+  int get hashCode => album.hashCode;
+}
+
+final class TopArtistResultEntity extends SearchTopResultEntity {
+  const TopArtistResultEntity(this.artist);
+
+  final ArtistSummaryEntity artist;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TopArtistResultEntity && other.artist == artist;
+
+  @override
+  int get hashCode => artist.hashCode;
+}
+
+final class TopPlaylistResultEntity extends SearchTopResultEntity {
+  const TopPlaylistResultEntity(this.playlist);
+
+  final PlaylistSummaryEntity playlist;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TopPlaylistResultEntity && other.playlist == playlist;
+
+  @override
+  int get hashCode => playlist.hashCode;
+}
+
+/// Aggregated search result returned by [DiscoveryRepository.search].
+class SearchResultEntity {
+  const SearchResultEntity({
+    required this.query,
+    required this.scope,
+    this.topResult,
+    this.detectedLink,
+    this.songs = const [],
+    this.albums = const [],
+    this.artists = const [],
+    this.playlists = const [],
+  });
+
+  final String query;
+  final SearchScope scope;
+  final SearchTopResultEntity? topResult;
+  final DetectedSearchLinkEntity? detectedLink;
+  final List<TrackEntity> songs;
+  final List<AlbumSummaryEntity> albums;
+  final List<ArtistSummaryEntity> artists;
+  final List<PlaylistSummaryEntity> playlists;
+
+  bool get isEmpty =>
+      detectedLink == null &&
+      topResult == null &&
+      songs.isEmpty &&
+      albums.isEmpty &&
+      artists.isEmpty &&
+      playlists.isEmpty;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SearchResultEntity &&
+          other.query == query &&
+          other.scope == scope &&
+          other.topResult == topResult &&
+          other.detectedLink == detectedLink &&
+          _listEquals(other.songs, songs) &&
+          _listEquals(other.albums, albums) &&
+          _listEquals(other.artists, artists) &&
+          _listEquals(other.playlists, playlists);
+
+  @override
+  int get hashCode => Object.hash(
+    query,
+    scope,
+    topResult,
+    detectedLink,
+    Object.hashAll(songs),
+    Object.hashAll(albums),
+    Object.hashAll(artists),
+    Object.hashAll(playlists),
+  );
+}
+
+bool _listEquals<T>(List<T> a, List<T> b) {
+  if (identical(a, b)) return true;
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
+}

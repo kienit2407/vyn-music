@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../design_system/design_system.dart';
+import '../../features/explore/presentation/screens/explore_screen.dart';
 import '../../features/home/presentation/screens/home_screen.dart';
 import '../../features/lyrics/presentation/widgets/karaoke_lyrics_pane.dart';
 import '../../features/player/presentation/screens/now_playing_screen.dart';
@@ -128,12 +129,7 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.home}) {
               GoRoute(
                 path: AppRoutes.explore,
                 pageBuilder: (context, state) => const NoTransitionPage(
-                  child: _VynTabShellView(
-                    tabKey: Key('tab-explore'),
-                    title: 'Explore',
-                    subtitle: 'Charts, genres, and new releases.',
-                    iconId: VynIconId.compass,
-                  ),
+                  child: ExploreScreen(),
                 ),
               ),
             ],
