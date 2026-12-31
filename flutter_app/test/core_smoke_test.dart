@@ -206,9 +206,21 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(find.byKey(const Key('core-state')), findsOneWidget);
-    expect(find.textContaining('playing'), findsOneWidget);
-    expect(find.textContaining('Smoke Song'), findsOneWidget);
-    expect(find.textContaining('queue: 3'), findsOneWidget);
-    expect(find.text('1000/5000ms'), findsOneWidget);
+    expect(find.text('Smoke Song'), findsOneWidget);
+    expect(find.text('0:01 / 0:05'), findsOneWidget);
+    expect(
+      tester
+          .widget<Semantics>(
+            find
+                .descendant(
+                  of: find.byKey(const Key('mini-player-toggle')),
+                  matching: find.byType(Semantics),
+                )
+                .first,
+          )
+          .properties
+          .label,
+      'Pause',
+    );
   });
 }

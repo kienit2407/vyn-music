@@ -5,7 +5,9 @@ import 'package:go_router/go_router.dart';
 
 import '../../design_system/design_system.dart';
 import '../../features/home/presentation/screens/home_screen.dart';
-import '../../features/player/domain/entities/playback_state.dart';
+import '../../features/player/presentation/screens/now_playing_screen.dart';
+import '../../features/player/presentation/widgets/vyn_expandable_player_host.dart';
+import '../../features/player/presentation/widgets/vyn_mini_player.dart';
 import '../providers/core_providers.dart';
 
 /// Canonical Vyn route paths matching `mobile/AndroidManifest.xml` (`vyn://` deep links)
@@ -170,13 +172,16 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.home}) {
       ),
       GoRoute(
         path: AppRoutes.nowPlaying,
-        pageBuilder: (context, state) => const NoTransitionPage(
-          child: _VynTabShellView(
-            tabKey: Key('screen-now-playing'),
-            title: 'Now Playing',
-            subtitle: 'Artwork, lyrics, and audio transport.',
-            iconId: VynIconId.disc3,
-            standalone: true,
+        pageBuilder: (context, state) => NoTransitionPage(
+          child: NowPlayingScreen(
+            onCollapse: () {
+              final router = GoRouter.of(context);
+              if (router.canPop()) {
+                router.pop();
+              } else {
+                router.go(AppRoutes.home);
+              }
+            },
           ),
         ),
       ),
@@ -250,29 +255,55 @@ class _VynAppShellScaffoldState extends State<_VynAppShellScaffold> {
     final safePadding = MediaQuery.paddingOf(context);
     final safeOrigin = Offset(safePadding.left, safePadding.top);
 
-    return ColoredBox(
-      color: parentTheme.colors.background,
-      child: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final hinge = VynHingeGeometry.fromContext(
-              context,
-              constraints,
-              containerOrigin: safeOrigin,
-            );
-            final layoutClass = hinge.layoutClass;
-            final theme = parentTheme.withTabletMetrics(layoutClass.isTablet);
+    return VynExpandablePlayerHost(
+      key: const Key('vyn-expandable-player-host'),
+      shellBuilder: (
+        context,
+        expandPlayer,
+        onMiniDragStart,
+        onMiniDragUpdate,
+        onMiniDragEnd,
+        onMiniDragCancel,
+        expandProgress,
+      ) {
+        return ColoredBox(
+          color: parentTheme.colors.background,
+          child: SafeArea(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final hinge = VynHingeGeometry.fromContext(
+                  context,
+                  constraints,
+                  containerOrigin: safeOrigin,
+                );
+                final layoutClass = hinge.layoutClass;
+                final theme = parentTheme.withTabletMetrics(
+                  layoutClass.isTablet,
+                );
 
-            return VynTheme(
-              data: theme,
-              child: DefaultTextStyle(
-                style: theme.typography.body,
-                child: _buildForLayout(context, theme, layoutClass, hinge),
-              ),
-            );
-          },
-        ),
-      ),
+                return VynTheme(
+                  data: theme,
+                  child: DefaultTextStyle(
+                    style: theme.typography.body,
+                    child: _buildForLayout(
+                      context,
+                      theme,
+                      layoutClass,
+                      hinge,
+                      expandPlayer: expandPlayer,
+                      onMiniDragStart: onMiniDragStart,
+                      onMiniDragUpdate: onMiniDragUpdate,
+                      onMiniDragEnd: onMiniDragEnd,
+                      onMiniDragCancel: onMiniDragCancel,
+                      expandProgress: expandProgress,
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -280,10 +311,31 @@ class _VynAppShellScaffoldState extends State<_VynAppShellScaffold> {
     BuildContext context,
     VynThemeData theme,
     VynLayoutClass layoutClass,
-    VynHingeGeometry hinge,
-  ) {
+    VynHingeGeometry hinge, {
+    required VoidCallback expandPlayer,
+    required GestureDragStartCallback onMiniDragStart,
+    required GestureDragUpdateCallback onMiniDragUpdate,
+    required GestureDragEndCallback onMiniDragEnd,
+    required GestureDragCancelCallback onMiniDragCancel,
+    required double expandProgress,
+  }) {
     final currentIndex = widget.navigationShell.currentIndex;
     final isRtl = Directionality.of(context) == TextDirection.rtl;
+
+    Widget wrapMiniPlayer({required bool compact}) {
+      return GestureDetector(
+        key: const Key('vyn-mini-player-drag-surface'),
+        behavior: HitTestBehavior.translucent,
+        onVerticalDragStart: onMiniDragStart,
+        onVerticalDragUpdate: onMiniDragUpdate,
+        onVerticalDragEnd: onMiniDragEnd,
+        onVerticalDragCancel: onMiniDragCancel,
+        child: VynMiniPlayer(
+          compact: compact,
+          onExpand: expandPlayer,
+        ),
+      );
+    }
 
     // 1. Foldable vertical hinge with two usable panes: pin physical left/right
     //    panes directly around the hinge dead-zone (safe under asymmetric hinges & RTL).
@@ -304,9 +356,9 @@ class _VynAppShellScaffoldState extends State<_VynAppShellScaffold> {
               ),
             ),
           ),
-          const Padding(
-            padding: EdgeInsets.fromLTRB(12, 0, 12, 12),
-            child: _VynMiniPlayerBar(compact: true),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+            child: wrapMiniPlayer(compact: true),
           ),
         ],
       );
@@ -329,23 +381,33 @@ class _VynAppShellScaffoldState extends State<_VynAppShellScaffold> {
 
     // 2. Phone layout (< 600, including narrow/unusable vertical hinge):
     //    bottom glass dock + floating glass mini player.
+    //    Bottom dock translates/fades out smoothly WITHOUT relayouting `navigationShell`
+    //    or dropping `VynMiniPlayer` downward during upward swipe.
     if (layoutClass.usesBottomDock) {
       final hPad = layoutClass == VynLayoutClass.xCompact ? 8.0 : 12.0;
+      final dockVisibility = (1.0 - expandProgress * 1.4).clamp(0.0, 1.0);
+      final dockShiftY = (1.0 - dockVisibility) * 28.0;
       return Column(
         children: [
           Expanded(child: widget.navigationShell),
           Padding(
             padding: EdgeInsets.fromLTRB(hPad, 4, hPad, 6),
-            child: _VynMiniPlayerBar(
+            child: wrapMiniPlayer(
               compact: layoutClass == VynLayoutClass.xCompact,
             ),
           ),
-          Padding(
-            padding: EdgeInsets.fromLTRB(hPad, 0, hPad, 8),
-            child: _VynBottomNavDock(
-              currentIndex: currentIndex,
-              compact: layoutClass == VynLayoutClass.xCompact,
-              onSelect: _selectBranch,
+          Transform.translate(
+            offset: Offset(0, VynMotion.isReduced(context) ? 0.0 : dockShiftY),
+            child: Opacity(
+              opacity: dockVisibility,
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(hPad, 0, hPad, 8),
+                child: _VynBottomNavDock(
+                  currentIndex: currentIndex,
+                  compact: layoutClass == VynLayoutClass.xCompact,
+                  onSelect: _selectBranch,
+                ),
+              ),
             ),
           ),
         ],
@@ -389,9 +451,9 @@ class _VynAppShellScaffoldState extends State<_VynAppShellScaffold> {
           child: Column(
             children: [
               Expanded(child: widget.navigationShell),
-              const Padding(
-                padding: EdgeInsetsDirectional.fromSTEB(12, 6, 12, 12),
-                child: _VynMiniPlayerBar(compact: false),
+              Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(12, 6, 12, 12),
+                child: wrapMiniPlayer(compact: false),
               ),
             ],
           ),
@@ -658,113 +720,6 @@ class _VynSidebarNav extends StatelessWidget {
                 ),
         ),
       ),
-    );
-  }
-}
-
-/// Floating Liquid Glass Mini Player reading ONLY `playbackProvider` & `queueProvider`
-/// slices. Progress ticks update [_PlaybackPositionReadout] independently so 10 Hz
-/// position updates never rebuild the mini player or navigation shell.
-class _VynMiniPlayerBar extends ConsumerWidget {
-  const _VynMiniPlayerBar({required this.compact});
-
-  final bool compact;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final theme = VynTheme.of(context);
-    final playback = ref.watch(playbackProvider);
-    final queue = ref.watch(queueProvider);
-    final title = playback.currentTrack?.title ?? 'Idle';
-    final isPlaying = playback.status == PlaybackStatus.playing;
-
-    return VynGlassSurface(
-      key: const Key('vyn-mini-player'),
-      role: VynGlassRole.miniPlayer,
-      padding: EdgeInsets.symmetric(
-        horizontal: compact ? 10.0 : 14.0,
-        vertical: compact ? 6.0 : 8.0,
-      ),
-      child: Row(
-        children: [
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: theme.colors.accentMuted,
-              borderRadius: BorderRadius.circular(
-                theme.radii.thumb.clamp(6.0, 12.0),
-              ),
-              border: Border.all(color: theme.colors.glassBorder),
-            ),
-            child: SizedBox(
-              width: compact ? 34.0 : 40.0,
-              height: compact ? 34.0 : 40.0,
-              child: Center(
-                child: VynIcon.id(
-                  VynIconId.disc3,
-                  size: compact ? 18.0 : 20.0,
-                  color: theme.colors.accent,
-                  excludeFromSemantics: true,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'state: ${playback.status.name} · $title · queue: ${queue.items.length}',
-                  key: const Key('core-state'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.typography.songTitle.copyWith(
-                    fontSize:
-                        compact ? 14.0 : theme.typography.songTitle.fontSize,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                const _PlaybackPositionReadout(),
-              ],
-            ),
-          ),
-          const SizedBox(width: 6),
-          VynPressable(
-            key: const Key('mini-player-toggle'),
-            semanticLabel: isPlaying ? 'Pause' : 'Play',
-            borderRadius: 999.0,
-            onPressed: () {
-              ref.read(playbackActionsProvider.notifier).togglePlayPause();
-            },
-            child: VynAnimatedIcon(
-              kind: VynAnimatedIconKind.playPause,
-              active: isPlaying,
-              size: compact ? 20.0 : 22.0,
-              color: theme.colors.textPrimary,
-              excludeFromSemantics: true,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Isolated widget subscribed strictly to `playbackPositionProvider` (4–10 Hz ticks).
-class _PlaybackPositionReadout extends ConsumerWidget {
-  const _PlaybackPositionReadout();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final theme = VynTheme.of(context);
-    final pos = ref.watch(playbackPositionProvider);
-    return Text(
-      '${pos.positionMs}/${pos.durationMs}ms',
-      key: const Key('core-position'),
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: theme.typography.timestamp,
     );
   }
 }

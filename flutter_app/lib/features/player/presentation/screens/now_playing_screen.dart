@@ -1,0 +1,690 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../../app/providers/core_providers.dart';
+import '../../../../design_system/design_system.dart';
+import '../../domain/entities/playback_state.dart';
+import '../widgets/vyn_seek_bar.dart';
+
+/// Active content pane inside Now Playing (`MIGRATION_PLAN.md` §2.5, §7.5).
+/// Karaoke is strictly a separate pane on the same audio clock.
+enum NowPlayingPaneTab { song, karaoke, queue }
+
+/// Full Vyn Now Playing studio screen (`frontend-design` + `impeccable` Experience mode).
+///
+/// - Phone (`< 680` without wide foldable split): centered studio column with
+///   Song / Karaoke / Queue switcher, constrained artwork square, title + artist +
+///   animated Favorite heart, isolated [VynSeekBar], and full 5-control transport
+///   deck (non-color-only Shuffle & Repeat 1).
+/// - Tablet & Foldable (`>= 680`, wide vertical hinge, or horizontal tabletop fold
+///   via [VynTwoPaneLayout]): Artwork + metadata + seek + transport on the start pane,
+///   Karaoke/Lyrics or Queue on the end pane — keeping artwork & controls completely
+///   off physical foldable hinges with zero transport overflow at every breakpoint.
+class NowPlayingScreen extends ConsumerStatefulWidget {
+  const NowPlayingScreen({
+    super.key,
+    this.onCollapse,
+    this.onHeaderDragStart,
+    this.onHeaderDragUpdate,
+    this.onHeaderDragEnd,
+    this.onHeaderDragCancel,
+    this.karaokePaneBuilder,
+    this.queuePaneBuilder,
+  });
+
+  final VoidCallback? onCollapse;
+  final GestureDragStartCallback? onHeaderDragStart;
+  final GestureDragUpdateCallback? onHeaderDragUpdate;
+  final GestureDragEndCallback? onHeaderDragEnd;
+  final GestureDragCancelCallback? onHeaderDragCancel;
+  final WidgetBuilder? karaokePaneBuilder;
+  final WidgetBuilder? queuePaneBuilder;
+
+  @override
+  ConsumerState<NowPlayingScreen> createState() => _NowPlayingScreenState();
+}
+
+class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
+  NowPlayingPaneTab _activeTab = NowPlayingPaneTab.song;
+
+  @override
+  Widget build(BuildContext context) {
+    final parentTheme = VynTheme.of(context);
+    final playback = ref.watch(playbackProvider);
+    final actionState = ref.watch(playbackActionsProvider);
+    final track = playback.currentTrack;
+    final hasTrack = track != null;
+    final isPlaying = playback.status == PlaybackStatus.playing;
+    final isLiked = actionState.isLiked(track?.id);
+
+    final accentSeed = parentTheme.artworkAccent ?? parentTheme.colors.accent;
+    final bgTop = parentTheme.highContrast
+        ? parentTheme.colors.background
+        : Color.lerp(accentSeed, parentTheme.colors.background, 0.84)!;
+    final bgBottom = parentTheme.colors.background;
+
+    final safePadding = MediaQuery.paddingOf(context);
+    final safeOrigin = Offset(safePadding.left, safePadding.top);
+
+    return DecoratedBox(
+      key: const Key('screen-now-playing'),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [bgTop, bgBottom],
+        ),
+      ),
+      child: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final hinge = VynHingeGeometry.fromContext(
+              context,
+              constraints,
+              containerOrigin: safeOrigin,
+            );
+            final layoutClass = hinge.layoutClass;
+            final theme = parentTheme.withTabletMetrics(layoutClass.isTablet);
+            final hPad = layoutClass.horizontalPadding;
+            // Require >= 290px per primary pane on vertical splits (and >= 680px on flat
+            // tablets) so Android 48dp 5-button transport never overflows at 600px/narrow folds.
+            final useVerticalSplit =
+                hinge.hasVerticalSplit &&
+                hinge.leftPaneWidth >= 290.0 &&
+                hinge.rightPaneWidth >= 220.0;
+            final useHorizontalSplit =
+                hinge.hasHorizontalSplit &&
+                hinge.topPaneHeight >= 220.0 &&
+                hinge.bottomPaneHeight >= 220.0;
+            final useSplit =
+                useVerticalSplit ||
+                useHorizontalSplit ||
+                (!hinge.hasVerticalSplit && constraints.maxWidth >= 680.0);
+
+            return VynTheme(
+              data: theme,
+              child: DefaultTextStyle(
+                style: theme.typography.body,
+                child: Column(
+                  children: [
+                    _buildTopBar(
+                      context,
+                      theme: theme,
+                      hPad: hPad,
+                      useSplit: useSplit,
+                    ),
+                    Expanded(
+                      child: useSplit
+                          ? _buildTwoPaneBody(
+                              context,
+                              theme: theme,
+                              hPad: hPad,
+                              playback: playback,
+                              track: track,
+                              hasTrack: hasTrack,
+                              isPlaying: isPlaying,
+                              isLiked: isLiked,
+                            )
+                          : _buildPhoneBody(
+                              context,
+                              theme: theme,
+                              hPad: hPad,
+                              maxHeight: constraints.maxHeight,
+                              maxWidth: constraints.maxWidth,
+                              playback: playback,
+                              track: track,
+                              hasTrack: hasTrack,
+                              isPlaying: isPlaying,
+                              isLiked: isLiked,
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTopBar(
+    BuildContext context, {
+    required VynThemeData theme,
+    required double hPad,
+    required bool useSplit,
+  }) {
+    final tabs = useSplit
+        ? const [NowPlayingPaneTab.karaoke, NowPlayingPaneTab.queue]
+        : NowPlayingPaneTab.values;
+    final effectiveTab = useSplit && _activeTab == NowPlayingPaneTab.song
+        ? NowPlayingPaneTab.karaoke
+        : _activeTab;
+
+    return GestureDetector(
+      key: const Key('now-playing-drag-header'),
+      behavior: HitTestBehavior.translucent,
+      onVerticalDragStart: widget.onHeaderDragStart,
+      onVerticalDragUpdate: widget.onHeaderDragUpdate,
+      onVerticalDragEnd: widget.onHeaderDragEnd,
+      onVerticalDragCancel: widget.onHeaderDragCancel,
+      child: Padding(
+        padding: EdgeInsetsDirectional.fromSTEB(hPad, 8, hPad, 8),
+        child: Row(
+          children: [
+            VynPressable(
+              key: const Key('now-playing-collapse'),
+              semanticLabel: 'Collapse Now Playing',
+              borderRadius: 999.0,
+              onPressed: widget.onCollapse,
+              child: VynIcon.id(
+                VynIconId.chevronDown,
+                size: 24.0,
+                color: theme.colors.textPrimary,
+                excludeFromSemantics: true,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Align(
+                alignment: AlignmentDirectional.center,
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: VynGlassSurface(
+                    role: VynGlassRole.floatingControl,
+                    borderRadius: BorderRadius.circular(999.0),
+                    padding: const EdgeInsets.all(3),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final tab in tabs)
+                          _NowPlayingModePill(
+                            tab: tab,
+                            selected: effectiveTab == tab,
+                            onTap: () => setState(() => _activeTab = tab),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            if (useSplit) const SizedBox(width: 48, height: 48),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPhoneBody(
+    BuildContext context, {
+    required VynThemeData theme,
+    required double hPad,
+    required double maxHeight,
+    required double maxWidth,
+    required PlaybackEntity playback,
+    required TrackEntity? track,
+    required bool hasTrack,
+    required bool isPlaying,
+    required bool isLiked,
+  }) {
+    final switchDur = VynMotion.resolveDuration(
+      context,
+      VynMotionTokens.contentCrossfade,
+    );
+    final curve = VynMotion.resolveCurve(context, VynCurves.standard);
+
+    final artSide = math.min(
+      (maxWidth - hPad * 2).clamp(140.0, 320.0),
+      (maxHeight * 0.36).clamp(132.0, 320.0),
+    );
+
+    return Column(
+      children: [
+        Expanded(
+          child: AnimatedSwitcher(
+            duration: switchDur,
+            switchInCurve: curve,
+            switchOutCurve: curve,
+            child: switch (_activeTab) {
+              NowPlayingPaneTab.song => SingleChildScrollView(
+                key: const ValueKey<NowPlayingPaneTab>(NowPlayingPaneTab.song),
+                padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: _NowPlayingArtwork(
+                        side: artSide,
+                        theme: theme,
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    _buildTrackHeader(
+                      theme: theme,
+                      track: track,
+                      hasTrack: hasTrack,
+                      isLiked: isLiked,
+                    ),
+                  ],
+                ),
+              ),
+              NowPlayingPaneTab.karaoke => KeyedSubtree(
+                key: const ValueKey<NowPlayingPaneTab>(
+                  NowPlayingPaneTab.karaoke,
+                ),
+                child: _buildKaraokeSlot(context, theme),
+              ),
+              NowPlayingPaneTab.queue => KeyedSubtree(
+                key: const ValueKey<NowPlayingPaneTab>(NowPlayingPaneTab.queue),
+                child: _buildQueueSlot(context, theme),
+              ),
+            },
+          ),
+        ),
+        Padding(
+          padding: EdgeInsetsDirectional.fromSTEB(hPad, 8, hPad, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const VynSeekBar(),
+              const SizedBox(height: 10),
+              _buildTransportDeck(
+                theme: theme,
+                playback: playback,
+                hasTrack: hasTrack,
+                isPlaying: isPlaying,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTwoPaneBody(
+    BuildContext context, {
+    required VynThemeData theme,
+    required double hPad,
+    required PlaybackEntity playback,
+    required TrackEntity? track,
+    required bool hasTrack,
+    required bool isPlaying,
+    required bool isLiked,
+  }) {
+    final rightTab = _activeTab == NowPlayingPaneTab.queue
+        ? NowPlayingPaneTab.queue
+        : NowPlayingPaneTab.karaoke;
+
+    final startPane = LayoutBuilder(
+      builder: (context, paneConstraints) {
+        final panePad = paneConstraints.maxWidth < 320.0 ? 12.0 : hPad;
+        final artSide = math.min(
+          (paneConstraints.maxWidth - panePad * 2).clamp(140.0, 320.0),
+          (paneConstraints.maxHeight * 0.40).clamp(140.0, 320.0),
+        );
+        return SingleChildScrollView(
+          padding: EdgeInsets.symmetric(horizontal: panePad, vertical: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: _NowPlayingArtwork(side: artSide, theme: theme),
+              ),
+              const SizedBox(height: 18),
+              _buildTrackHeader(
+                theme: theme,
+                track: track,
+                hasTrack: hasTrack,
+                isLiked: isLiked,
+              ),
+              const SizedBox(height: 14),
+              const VynSeekBar(),
+              const SizedBox(height: 10),
+              _buildTransportDeck(
+                theme: theme,
+                playback: playback,
+                hasTrack: hasTrack,
+                isPlaying: isPlaying,
+              ),
+            ],
+          ),
+        );
+      },
+    );
+
+    final endPane = Padding(
+      padding: EdgeInsetsDirectional.fromSTEB(0, 8, hPad, 16),
+      child: VynGlassSurface(
+        role: VynGlassRole.sheet,
+        child: rightTab == NowPlayingPaneTab.queue
+            ? _buildQueueSlot(context, theme)
+            : _buildKaraokeSlot(context, theme),
+      ),
+    );
+
+    // Omit `containerOrigin` so VynTwoPaneLayout resolves its exact origin below
+    // `_buildTopBar` for both vertical and horizontal foldable hinges.
+    return VynTwoPaneLayout(
+      startFraction: 0.48,
+      minPaneWidth: 290.0,
+      startPane: startPane,
+      endPane: endPane,
+    );
+  }
+
+  Widget _buildTrackHeader({
+    required VynThemeData theme,
+    required TrackEntity? track,
+    required bool hasTrack,
+    required bool isLiked,
+  }) {
+    final title = track?.title ?? 'Nothing playing';
+    final artist = track != null && track.artistLine.isNotEmpty
+        ? track.artistLine
+        : 'Pick any local session from Home to start listening';
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                key: const Key('now-playing-title'),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme.typography.sectionTitle,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                artist,
+                key: const Key('now-playing-artist'),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme.typography.artist,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        VynPressable(
+          key: const Key('now-playing-like'),
+          semanticLabel: isLiked ? 'Remove from likes' : 'Save to likes',
+          selected: isLiked,
+          enabled: hasTrack,
+          borderRadius: 999.0,
+          onPressed: track != null
+              ? () => ref
+                    .read(playbackActionsProvider.notifier)
+                    .toggleLike(track.id)
+              : null,
+          child: VynAnimatedIcon(
+            kind: VynAnimatedIconKind.heartFavorite,
+            active: isLiked,
+            enabled: hasTrack,
+            size: 24.0,
+            excludeFromSemantics: true,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTransportDeck({
+    required VynThemeData theme,
+    required PlaybackEntity playback,
+    required bool hasTrack,
+    required bool isPlaying,
+  }) {
+    final actions = ref.read(playbackActionsProvider.notifier);
+    final repeatActive = playback.repeat != PlaybackRepeatMode.off;
+    final repeatOne = playback.repeat == PlaybackRepeatMode.one;
+
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+      children: [
+        VynPressable(
+          key: const Key('now-playing-shuffle'),
+          semanticLabel: playback.shuffled ? 'Shuffle active' : 'Shuffle',
+          selected: playback.shuffled,
+          enabled: hasTrack,
+          borderRadius: 999.0,
+          onPressed: hasTrack ? () => unawaited(actions.toggleShuffle()) : null,
+          child: VynAnimatedIcon(
+            kind: VynAnimatedIconKind.shuffleState,
+            active: playback.shuffled,
+            enabled: hasTrack,
+            size: 22.0,
+            excludeFromSemantics: true,
+          ),
+        ),
+        VynPressable(
+          key: const Key('now-playing-previous'),
+          semanticLabel: 'Previous track',
+          enabled: hasTrack,
+          borderRadius: 999.0,
+          onPressed: hasTrack ? () => unawaited(actions.previousTrack()) : null,
+          child: VynIcon.id(
+            VynIconId.skipBack,
+            enabled: hasTrack,
+            size: 26.0,
+            excludeFromSemantics: true,
+          ),
+        ),
+        VynPressable(
+          key: const Key('now-playing-play-pause'),
+          semanticLabel: isPlaying ? 'Pause' : 'Play',
+          enabled: hasTrack,
+          borderRadius: 999.0,
+          minTouchTarget: 62.0,
+          onPressed: hasTrack
+              ? () => unawaited(actions.togglePlayPause())
+              : null,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: hasTrack
+                  ? theme.colors.accent
+                  : theme.colors.disabledSurface,
+              shape: BoxShape.circle,
+            ),
+            child: SizedBox(
+              width: 62,
+              height: 62,
+              child: Center(
+                child: VynAnimatedIcon(
+                  kind: VynAnimatedIconKind.playPause,
+                  active: isPlaying,
+                  enabled: hasTrack,
+                  size: 28.0,
+                  color: hasTrack ? theme.colors.onAccent : null,
+                  excludeFromSemantics: true,
+                ),
+              ),
+            ),
+          ),
+        ),
+        VynPressable(
+          key: const Key('now-playing-next'),
+          semanticLabel: 'Next track',
+          enabled: hasTrack,
+          borderRadius: 999.0,
+          onPressed: hasTrack ? () => unawaited(actions.nextTrack()) : null,
+          child: VynIcon.id(
+            VynIconId.skipForward,
+            enabled: hasTrack,
+            size: 26.0,
+            excludeFromSemantics: true,
+          ),
+        ),
+        VynPressable(
+          key: const Key('now-playing-repeat'),
+          semanticLabel: !repeatActive
+              ? 'Repeat off'
+              : (repeatOne ? 'Repeat one active' : 'Repeat all active'),
+          selected: repeatActive,
+          enabled: hasTrack,
+          borderRadius: 999.0,
+          onPressed: hasTrack
+              ? () => unawaited(actions.cycleRepeatMode())
+              : null,
+          child: VynAnimatedIcon(
+            kind: VynAnimatedIconKind.repeatState,
+            active: repeatActive,
+            repeatOne: repeatOne,
+            enabled: hasTrack,
+            size: 22.0,
+            excludeFromSemantics: true,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildKaraokeSlot(BuildContext context, VynThemeData theme) {
+    if (widget.karaokePaneBuilder != null) {
+      return widget.karaokePaneBuilder!(context);
+    }
+    return SingleChildScrollView(
+      key: const Key('now-playing-karaoke-slot'),
+      padding: const EdgeInsets.all(24),
+      child: Center(
+        child: Text(
+          'Synced lyrics load on the single playback clock.',
+          textAlign: TextAlign.center,
+          style: theme.typography.bodySmall,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildQueueSlot(BuildContext context, VynThemeData theme) {
+    if (widget.queuePaneBuilder != null) {
+      return widget.queuePaneBuilder!(context);
+    }
+    return SingleChildScrollView(
+      key: const Key('now-playing-queue-slot'),
+      padding: const EdgeInsets.all(24),
+      child: Center(
+        child: Text(
+          'Up next queue.',
+          textAlign: TextAlign.center,
+          style: theme.typography.bodySmall,
+        ),
+      ),
+    );
+  }
+}
+
+class _NowPlayingModePill extends StatelessWidget {
+  const _NowPlayingModePill({
+    required this.tab,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final NowPlayingPaneTab tab;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = VynTheme.of(context);
+    final label = switch (tab) {
+      NowPlayingPaneTab.song => 'Song',
+      NowPlayingPaneTab.karaoke => 'Karaoke',
+      NowPlayingPaneTab.queue => 'Queue',
+    };
+    final duration = VynMotion.resolveDuration(
+      context,
+      VynMotionTokens.chipToggle,
+    );
+    final curve = VynMotion.resolveCurve(context, VynCurves.standard);
+
+    return VynPressable(
+      key: Key('now-playing-tab-${tab.name}'),
+      semanticLabel: label,
+      selected: selected,
+      borderRadius: 999.0,
+      onPressed: onTap,
+      child: AnimatedContainer(
+        duration: duration,
+        curve: curve,
+        decoration: BoxDecoration(
+          color: selected ? theme.colors.accent : const Color(0x00000000),
+          borderRadius: BorderRadius.circular(999.0),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+        child: Text(
+          label,
+          maxLines: 1,
+          softWrap: false,
+          style: theme.typography.bodySmall.copyWith(
+            color: selected
+                ? theme.colors.onAccent
+                : theme.colors.textSecondary,
+            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _NowPlayingArtwork extends StatelessWidget {
+  const _NowPlayingArtwork({required this.side, required this.theme});
+
+  final double side;
+  final VynThemeData theme;
+
+  @override
+  Widget build(BuildContext context) {
+    final seed = theme.artworkAccent ?? theme.colors.accent;
+    final top = Color.lerp(seed, const Color(0xFF1A1622), 0.42)!;
+    final bottom = Color.lerp(seed, const Color(0xFF0A080E), 0.78)!;
+    final ink = VynContrastUtils.onColorFor(
+      Color.lerp(top, bottom, 0.5)!,
+      highContrast: theme.highContrast,
+    );
+    final radius = theme.radii.cover.clamp(12.0, 28.0);
+
+    return DecoratedBox(
+      key: const Key('now-playing-artwork'),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(radius),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [top, bottom],
+        ),
+        border: Border.all(color: theme.colors.glassBorder, width: 1.0),
+        boxShadow: theme.highContrast
+            ? null
+            : const [
+                BoxShadow(
+                  color: Color(0x66000000),
+                  blurRadius: 32,
+                  offset: Offset(0, 14),
+                ),
+              ],
+      ),
+      child: SizedBox(
+        width: side,
+        height: side,
+        child: Center(
+          child: VynIcon.id(
+            VynIconId.disc3,
+            size: (side * 0.28).clamp(32.0, 72.0),
+            color: ink,
+            excludeFromSemantics: true,
+          ),
+        ),
+      ),
+    );
+  }
+}
