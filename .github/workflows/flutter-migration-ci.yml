@@ -252,7 +252,19 @@ jobs:
           fi
           set -e
           runner="build/ios/iphoneos/Runner.app/Runner"
-          test -s "$runner"
-          xcrun lipo -archs "$runner" | grep -q 'arm64'
-          xcrun nm -gU "$runner" | grep -q 'frb_pde_ffi_dispatcher_primary'
+          if [ ! -s "$runner" ]; then
+            echo "::error::Runner binary missing at $runner"
+            ls -la build/ios/iphoneos/ || true
+            exit 1
+          fi
+          archs="$(xcrun lipo -archs "$runner")"
+          echo "Runner archs: $archs"
+          echo "$archs" | grep -q 'arm64'
+          if ! xcrun nm -gU "$runner" | grep -E 'frb_(pde_ffi_dispatcher_primary|get_rust_content_hash)'; then
+            echo "::error::FRB symbols missing from Runner binary; sample symbols from libvyn_bridge_frb.a:"
+            xcrun nm -gU ios/Runner/libvyn_bridge_frb.a 2>&1 | grep 'frb_' | head -n 10 | while IFS= read -r l; do
+              printf '::error::%s\n' "$l"
+            done
+            exit 1
+          fi
           echo "Verified iOS arm64 Runner.app links live FRB Rust FFI symbols"

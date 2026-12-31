@@ -117,18 +117,23 @@ def patch_ios() -> None:
     )
     pbxproj.write_text(text)
 
-    # Link prebuilt Rust staticlib (libvyn_bridge_frb.a) into Runner via Debug/Release/Profile
-    # xcconfig files when present, using -force_load so Dart DynamicLibrary.process() sees FFI symbols.
+    # Link prebuilt Rust staticlib (libvyn_bridge_frb.a) into Runner via project.pbxproj
+    # using Xcode's -force_load syntax so Dart DynamicLibrary.process() sees every FRB FFI symbol
+    # without dead-stripping (single place only — never duplicate across xcconfig + pbxproj).
     rust_lib = ios_dir / "Runner" / "libvyn_bridge_frb.a"
     if rust_lib.exists():
-        for cfg_name in ("Debug.xcconfig", "Release.xcconfig", "Profile.xcconfig"):
-            cfg_path = ios_dir / "Flutter" / cfg_name
-            if cfg_path.exists():
-                cfg_text = cfg_path.read_text()
-                flag_line = 'OTHER_LDFLAGS = $(inherited) -Wl,-force_load,"$(SRCROOT)/Runner/libvyn_bridge_frb.a"'
-                if "libvyn_bridge_frb.a" not in cfg_text:
-                    cfg_text = cfg_text.rstrip() + "\n" + flag_line + "\n"
-                    cfg_path.write_text(cfg_text)
+        pbx_text = pbxproj.read_text()
+        if "libvyn_bridge_frb.a" not in pbx_text:
+            pbx_text = pbx_text.replace(
+                "PRODUCT_BUNDLE_IDENTIFIER = dev.ytm-rs.mobile-flutter-qa;",
+                'PRODUCT_BUNDLE_IDENTIFIER = dev.ytm-rs.mobile-flutter-qa;\n'
+                '\t\t\t\tOTHER_LDFLAGS = (\n'
+                '\t\t\t\t\t"$(inherited)",\n'
+                '\t\t\t\t\t"-force_load",\n'
+                '\t\t\t\t\t"$(SRCROOT)/Runner/libvyn_bridge_frb.a",\n'
+                '\t\t\t\t);',
+            )
+            pbxproj.write_text(pbx_text)
 
     plist_path = ios_dir / "Runner" / "Info.plist"
     with plist_path.open("rb") as f:
