@@ -117,9 +117,10 @@ def patch_ios() -> None:
     )
     pbxproj.write_text(text)
 
-    # Link prebuilt Rust staticlib (libvyn_bridge_frb.a) into Runner via project.pbxproj
-    # using Xcode's -force_load syntax so Dart DynamicLibrary.process() sees every FRB FFI symbol
-    # without dead-stripping (single place only — never duplicate across xcconfig + pbxproj).
+    # Link prebuilt Rust staticlib (libvyn_bridge_frb.a) into Runner via project.pbxproj:
+    # -force_load pulls all objects from the archive, DEAD_CODE_STRIPPING = NO and
+    # -Wl,-export_dynamic prevent ld64 from stripping FFI symbols unreferenced by Swift,
+    # keeping them visible to Dart's DynamicLibrary.process() at runtime.
     rust_lib = ios_dir / "Runner" / "libvyn_bridge_frb.a"
     if rust_lib.exists():
         pbx_text = pbxproj.read_text()
@@ -127,10 +128,13 @@ def patch_ios() -> None:
             pbx_text = pbx_text.replace(
                 "PRODUCT_BUNDLE_IDENTIFIER = dev.ytm-rs.mobile-flutter-qa;",
                 'PRODUCT_BUNDLE_IDENTIFIER = dev.ytm-rs.mobile-flutter-qa;\n'
+                '\t\t\t\tDEAD_CODE_STRIPPING = NO;\n'
+                '\t\t\t\tSTRIP_STYLE = "non-global";\n'
                 '\t\t\t\tOTHER_LDFLAGS = (\n'
                 '\t\t\t\t\t"$(inherited)",\n'
                 '\t\t\t\t\t"-force_load",\n'
                 '\t\t\t\t\t"$(SRCROOT)/Runner/libvyn_bridge_frb.a",\n'
+                '\t\t\t\t\t"-Wl,-export_dynamic",\n'
                 '\t\t\t\t);',
             )
             pbxproj.write_text(pbx_text)

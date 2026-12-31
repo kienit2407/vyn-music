@@ -234,6 +234,7 @@ jobs:
           cargo build --manifest-path crates/vyn_bridge_frb/Cargo.toml --target aarch64-apple-ios
           cp crates/vyn_bridge_frb/target/aarch64-apple-ios/debug/libvyn_bridge_frb.a \
              flutter_app/ios/Runner/libvyn_bridge_frb.a
+          xcrun nm -gU flutter_app/ios/Runner/libvyn_bridge_frb.a | grep -E 'pde_ffi_dispatcher_primary|get_rust_content_hash' | head -n 5
       - name: Configure iOS QA host & link Rust staticlib
         working-directory: flutter_app
         run: python3 scripts/configure_platforms.py ios
