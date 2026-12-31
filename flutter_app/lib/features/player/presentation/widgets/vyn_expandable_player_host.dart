@@ -1,8 +1,10 @@
 import 'dart:ui';
 
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../design_system/design_system.dart';
+import '../providers/advanced_player_providers.dart';
 import '../screens/now_playing_screen.dart';
 
 /// Signature Vyn continuous Mini Player ⇄ Now Playing morph host
@@ -20,7 +22,7 @@ import '../screens/now_playing_screen.dart';
 ///   `BackdropFilter` passes and 4–10 Hz mini-player repaints, while gating focus,
 ///   semantics, and pointers cleanly with `ExcludeFocus` + `ExcludeSemantics` +
 ///   `IgnorePointer`.
-class VynExpandablePlayerHost extends StatefulWidget {
+class VynExpandablePlayerHost extends ConsumerStatefulWidget {
   const VynExpandablePlayerHost({
     super.key,
     required this.shellBuilder,
@@ -44,11 +46,12 @@ class VynExpandablePlayerHost extends StatefulWidget {
   final ValueChanged<double>? onProgressChanged;
 
   @override
-  State<VynExpandablePlayerHost> createState() =>
+  ConsumerState<VynExpandablePlayerHost> createState() =>
       VynExpandablePlayerHostState();
 }
 
-class VynExpandablePlayerHostState extends State<VynExpandablePlayerHost>
+class VynExpandablePlayerHostState
+    extends ConsumerState<VynExpandablePlayerHost>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
   bool _dragging = false;
@@ -185,7 +188,15 @@ class VynExpandablePlayerHostState extends State<VynExpandablePlayerHost>
               canPop: t <= 0.05,
               onPopInvokedWithResult: (didPop, _) {
                 if (!didPop && t > 0.05) {
-                  collapse();
+                  // Exit video fullscreen FIRST before collapsing Now Playing so
+                  // Back never double-pops both layers simultaneously.
+                  if (ref.read(advancedPlaybackProvider).isInFullscreen) {
+                    ref
+                        .read(advancedPlaybackProvider.notifier)
+                        .exitVideoFullscreen();
+                  } else {
+                    collapse();
+                  }
                 }
               },
               child: Stack(

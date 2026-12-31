@@ -6,8 +6,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/providers/core_providers.dart';
 import '../../../../design_system/design_system.dart';
+import '../../domain/entities/advanced_player_entities.dart';
 import '../../domain/entities/playback_state.dart';
+import '../providers/advanced_player_providers.dart';
+import '../widgets/vyn_playback_tools_sheet.dart';
 import '../widgets/vyn_seek_bar.dart';
+import '../widgets/vyn_video_stage.dart';
 
 /// Active content pane inside Now Playing (`MIGRATION_PLAN.md` §2.5, §7.5).
 /// Karaoke is strictly a separate pane on the same audio clock.
@@ -27,6 +31,7 @@ class NowPlayingScreen extends ConsumerStatefulWidget {
   const NowPlayingScreen({
     super.key,
     this.onCollapse,
+    this.onOpenAudioDsp,
     this.onHeaderDragStart,
     this.onHeaderDragUpdate,
     this.onHeaderDragEnd,
@@ -36,6 +41,7 @@ class NowPlayingScreen extends ConsumerStatefulWidget {
   });
 
   final VoidCallback? onCollapse;
+  final VoidCallback? onOpenAudioDsp;
   final GestureDragStartCallback? onHeaderDragStart;
   final GestureDragUpdateCallback? onHeaderDragUpdate;
   final GestureDragEndCallback? onHeaderDragEnd;
@@ -49,16 +55,36 @@ class NowPlayingScreen extends ConsumerStatefulWidget {
 
 class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
   NowPlayingPaneTab _activeTab = NowPlayingPaneTab.song;
+  bool _toolsOpen = false;
 
   @override
   Widget build(BuildContext context) {
     final parentTheme = VynTheme.of(context);
     final playback = ref.watch(playbackProvider);
     final actionState = ref.watch(playbackActionsProvider);
+    final adv = ref.watch(advancedPlaybackProvider);
     final track = playback.currentTrack;
     final hasTrack = track != null;
     final isPlaying = playback.status == PlaybackStatus.playing;
     final isLiked = actionState.isLiked(track?.id);
+
+    if (adv.isInFullscreen) {
+      // Only register a local PopScope on standalone `/now-playing`; when hosted
+      // inside `VynExpandablePlayerHost`, the host owns system Back routing to
+      // prevent double-popping both fullscreen and Now Playing together.
+      if (widget.onHeaderDragStart != null) {
+        return const VynVideoFullscreenOverlay();
+      }
+      return PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) {
+            ref.read(advancedPlaybackProvider.notifier).exitVideoFullscreen();
+          }
+        },
+        child: const VynVideoFullscreenOverlay(),
+      );
+    }
 
     final accentSeed = parentTheme.artworkAccent ?? parentTheme.colors.accent;
     final bgTop = parentTheme.highContrast
@@ -135,6 +161,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                               isHorizontalSplit:
                                   useHorizontalSplit && !useVerticalSplit,
                               playback: playback,
+                              adv: adv,
                               track: track,
                               hasTrack: hasTrack,
                               isPlaying: isPlaying,
@@ -147,6 +174,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                               maxHeight: constraints.maxHeight,
                               maxWidth: constraints.maxWidth,
                               playback: playback,
+                              adv: adv,
                               track: track,
                               hasTrack: hasTrack,
                               isPlaying: isPlaying,
@@ -238,6 +266,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
     required double maxHeight,
     required double maxWidth,
     required PlaybackEntity playback,
+    required AdvancedPlaybackStateEntity adv,
     required TrackEntity? track,
     required bool hasTrack,
     required bool isPlaying,
@@ -268,11 +297,38 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Center(
-                      child: _NowPlayingArtwork(
-                        side: artSide,
-                        theme: theme,
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      alignment: WrapAlignment.center,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (adv.canSwitchToVideo) const VynSongVideoSwitch(),
+                        _buildToolsToggleButton(theme),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    if (adv.errorMessage != null || adv.statusNotice != null) ...[
+                      _buildAdvStatusBanner(theme: theme, adv: adv),
+                      const SizedBox(height: 10),
+                    ],
+                    if (_toolsOpen) ...[
+                      VynPlaybackToolsPanel(
+                        onClose: () => setState(() => _toolsOpen = false),
+                        onOpenAudioDsp: widget.onOpenAudioDsp,
                       ),
+                      const SizedBox(height: 12),
+                    ],
+                    Center(
+                      child: adv.isShowingVideo
+                          ? VynVideoStage(
+                              width: (maxWidth - hPad * 2).clamp(180.0, 380.0),
+                              height: artSide,
+                            )
+                          : _NowPlayingArtwork(
+                              side: artSide,
+                              theme: theme,
+                            ),
                     ),
                     const SizedBox(height: 20),
                     _buildTrackHeader(
@@ -280,6 +336,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                       track: track,
                       hasTrack: hasTrack,
                       isLiked: isLiked,
+                      hideSecondaryMetadata: adv.hideSecondaryMetadata,
                     ),
                   ],
                 ),
@@ -325,6 +382,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
     required double hPad,
     required bool isHorizontalSplit,
     required PlaybackEntity playback,
+    required AdvancedPlaybackStateEntity adv,
     required TrackEntity? track,
     required bool hasTrack,
     required bool isPlaying,
@@ -346,8 +404,38 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  if (adv.canSwitchToVideo) const VynSongVideoSwitch(),
+                  _buildToolsToggleButton(theme),
+                ],
+              ),
+              const SizedBox(height: 10),
+              if (adv.errorMessage != null || adv.statusNotice != null) ...[
+                _buildAdvStatusBanner(theme: theme, adv: adv),
+                const SizedBox(height: 10),
+              ],
+              if (_toolsOpen) ...[
+                VynPlaybackToolsPanel(
+                  onClose: () => setState(() => _toolsOpen = false),
+                  onOpenAudioDsp: widget.onOpenAudioDsp,
+                ),
+                const SizedBox(height: 12),
+              ],
               Center(
-                child: _NowPlayingArtwork(side: artSide, theme: theme),
+                child: adv.isShowingVideo
+                    ? VynVideoStage(
+                        width: (paneConstraints.maxWidth - panePad * 2).clamp(
+                          180.0,
+                          380.0,
+                        ),
+                        height: artSide,
+                      )
+                    : _NowPlayingArtwork(side: artSide, theme: theme),
               ),
               const SizedBox(height: 18),
               _buildTrackHeader(
@@ -355,6 +443,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                 track: track,
                 hasTrack: hasTrack,
                 isLiked: isLiked,
+                hideSecondaryMetadata: adv.hideSecondaryMetadata,
               ),
               const SizedBox(height: 14),
               const VynSeekBar(),
@@ -397,11 +486,121 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
     );
   }
 
+  Widget _buildToolsToggleButton(VynThemeData theme) {
+    return VynPressable(
+      key: const Key('now-playing-tools-toggle'),
+      selected: _toolsOpen,
+      semanticLabel: _toolsOpen
+          ? 'Close playback tools'
+          : 'Open playback tools',
+      borderRadius: 999.0,
+      onPressed: () => setState(() => _toolsOpen = !_toolsOpen),
+      child: ExcludeSemantics(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: _toolsOpen
+                ? theme.colors.surfaceElevated
+                : theme.colors.surface,
+            borderRadius: BorderRadius.circular(999.0),
+            border: Border.all(
+              color: _toolsOpen
+                  ? (theme.highContrast
+                        ? theme.colors.textPrimary
+                        : theme.colors.accent)
+                  : theme.colors.divider,
+              width: (_toolsOpen || theme.highContrast) ? 1.5 : 1.0,
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                VynIcon.id(
+                  VynIconId.settingsSliders,
+                  variant: _toolsOpen
+                      ? VynIconVariant.selected
+                      : VynIconVariant.outline,
+                  size: 16.0,
+                  color: _toolsOpen
+                      ? theme.colors.accent
+                      : theme.colors.textPrimary,
+                  excludeFromSemantics: true,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  'Tools',
+                  maxLines: 1,
+                  softWrap: false,
+                  style: theme.typography.caption.copyWith(
+                    color: theme.colors.textPrimary,
+                    fontWeight: _toolsOpen ? FontWeight.w600 : FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAdvStatusBanner({
+    required VynThemeData theme,
+    required AdvancedPlaybackStateEntity adv,
+  }) {
+    final isError = adv.errorMessage != null;
+    final msg = adv.errorMessage ?? adv.statusNotice ?? '';
+    return DecoratedBox(
+      key: isError
+          ? const Key('now-playing-adv-error')
+          : const Key('now-playing-adv-notice'),
+      decoration: BoxDecoration(
+        color: theme.colors.surfaceElevated,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: isError ? theme.colors.error : theme.colors.accent,
+          width: theme.highContrast ? 1.5 : 1.0,
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                msg,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: theme.typography.caption.copyWith(
+                  color: theme.colors.textPrimary,
+                ),
+              ),
+            ),
+            VynPressable(
+              semanticLabel: 'Dismiss player notice',
+              borderRadius: 999,
+              onPressed: () =>
+                  ref.read(advancedPlaybackProvider.notifier).dismissNotice(),
+              child: VynIcon.id(
+                VynIconId.x,
+                size: 15,
+                color: theme.colors.textPrimary,
+                excludeFromSemantics: true,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildTrackHeader({
     required VynThemeData theme,
     required TrackEntity? track,
     required bool hasTrack,
     required bool isLiked,
+    bool hideSecondaryMetadata = false,
   }) {
     final title = track?.title ?? 'Nothing playing';
     final artist = track != null && track.artistLine.isNotEmpty
@@ -418,18 +617,20 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
               Text(
                 title,
                 key: const Key('now-playing-title'),
-                maxLines: 2,
+                maxLines: 3,
                 overflow: TextOverflow.ellipsis,
                 style: theme.typography.sectionTitle,
               ),
-              const SizedBox(height: 4),
-              Text(
-                artist,
-                key: const Key('now-playing-artist'),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: theme.typography.artist,
-              ),
+              if (!hideSecondaryMetadata) ...[
+                const SizedBox(height: 4),
+                Text(
+                  artist,
+                  key: const Key('now-playing-artist'),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.typography.artist,
+                ),
+              ],
             ],
           ),
         ),
