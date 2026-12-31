@@ -273,3 +273,45 @@ registry checksums match the old lock. No renderer or network dependencies.
 upgrade/downgrade, old host full native build, device/power-loss durability,
 all Phase 1 native/performance and playback-owner gates remain OPEN. No
 user-data access, real audio/media, external service or public release.
+
+## [11] Independent [10] storage review closure & governance handoff
+
+Independent review of `[10]` (`69ebaa0`) audited `crates/vyn_core/src/storage.rs`
+against `session.rs`, `model.rs`, and `queue.rs`, and identified four concrete
+correctness/safety defects plus missing regression cases before closing `[10]`.
+All four defects and hardening items were fixed in `crates/vyn_core/src/storage.rs`:
+
+1. **`restore_previous()` idempotency from `PendingRecovery`:** restoring from a
+   distinct `.vyn-core-pending` now promotes pending into `.vyn-core-prev` (when
+   `directory_synced`), so a retry returns `CommitOutcome::Unchanged` instead of
+   rolling back a second generation and clobbering `.vyn-core-before-rollback`.
+2. **Directory-sync gate on backup promotion:** `save_with_before_publish()`
+   only promotes `pending` -> `backup` when primary `directory_synced == true`,
+   returning `BackupState::PendingRecovery` otherwise.
+3. **Pre-lock path validation:** `AtomicStore::open()` calls `check_regular(path)`
+   before opening/creating `.vyn-core-lock`, preventing orphan lock files when
+   rejecting symlinks or directories.
+4. **Distinct lock error classification & hardening:** `TryLockError::WouldBlock`
+   maps to `StorageError::WriterUnavailable` while OS lock errors propagate as
+   `StorageError::Io`; `read_regular()` verifies Unix `(dev, ino)` across open
+   to close the symlink TOCTOU window; `OwnedTemp` drops after `File` in `publish()`.
+
+Owner-approved governance handoff (Antigravity / Gemini takeover from `[11]+`,
+`migration/flutter-1.1.0` backed up on `origin`, immutable `v1.0.3`, target
+release `v1.1.0`, decoupled Playback Owner) is recorded in
+`docs/migration/GOVERNANCE_ADDENDUM.md` so `MIGRATION_PLAN.md` remains
+byte-identical for `verify_phase0.py`.
+
+Actual pinned Cargo results on macOS ARM64 (`rustc 1.100.1`, `--offline --locked`):
+
+| Check | Result |
+|---|---|
+| Default core (unit + 8 model + 5 queue + 5 session) | **112/112** (94 + 8 + 5 + 5) |
+| Explicit `mobile-queue` policy | **114/114** (95 + 8 + 6 + 5) |
+| Storage tests included in each run | **17/17** (+3 new regression suites) |
+| Current portable source baseline (`run_source_baseline.py --current`) | **69/69** |
+| Phase 0 source/doc verifier (`verify_phase0.py`) | **21/21** |
+| `cargo fmt --all -- --check` | PASS |
+
+**Gate status:** `[10]` storage review gate **CLOSED**. Production activation,
+Phase 1 native/performance baseline, and Phase 2D playback-owner gates remain OPEN.

@@ -261,6 +261,7 @@ impl AtomicStore {
         let pending = with_suffix(parent, name, ".vyn-core-pending");
         let rescue = with_suffix(parent, name, ".vyn-core-before-rollback");
         let lock_path = with_suffix(parent, name, ".vyn-core-lock");
+        check_regular(path)?;
         check_regular(&lock_path)?;
         let lease = private_options()
             .read(true)
@@ -269,9 +270,11 @@ impl AtomicStore {
             .truncate(false)
             .open(&lock_path)
             .map_err(|e| io_error("open lease", e))?;
-        lease
-            .try_lock()
-            .map_err(|_| StorageError::WriterUnavailable)?;
+        match lease.try_lock() {
+            Ok(()) => {}
+            Err(fs::TryLockError::WouldBlock) => return Err(StorageError::WriterUnavailable),
+            Err(fs::TryLockError::Error(e)) => return Err(io_error("lock lease", e)),
+        }
         let original = read_regular(path)?;
         let document = match original.as_deref() {
             Some(bytes) => LegacyDocument::decode(bytes)?,
@@ -329,7 +332,11 @@ impl AtomicStore {
         self.document = next;
         self.original = Some(encoded);
         let previous_backup = if had_original {
-            self.promote_pending()
+            if directory_synced {
+                self.promote_pending()
+            } else {
+                BackupState::PendingRecovery
+            }
         } else {
             BackupState::NotChanged
         };
@@ -346,9 +353,12 @@ impl AtomicStore {
         self.ensure_unchanged()?;
         let pending = read_regular(&self.pending)?;
         let pending_is_redundant = pending.is_some() && pending == self.original;
-        let bytes = match pending.filter(|pending| Some(pending) != self.original.as_ref()) {
-            Some(pending) => pending,
-            None => read_regular(&self.backup)?.ok_or(StorageError::NoBackup)?,
+        let (bytes, from_pending) = match pending.filter(|p| Some(p) != self.original.as_ref()) {
+            Some(pending) => (pending, true),
+            None => (
+                read_regular(&self.backup)?.ok_or(StorageError::NoBackup)?,
+                false,
+            ),
         };
         let next = LegacyDocument::decode(&bytes)?;
         next.session()?;
@@ -380,9 +390,20 @@ impl AtomicStore {
         let directory_synced = publish(&self.path, &bytes, || self.ensure_unchanged())?;
         self.document = next;
         self.original = Some(bytes);
+        // Promote the restored pending generation into backup so a retry of
+        // restore_previous() is idempotent and never clobbers the rescue copy.
+        let previous_backup = if from_pending {
+            if directory_synced {
+                self.promote_pending()
+            } else {
+                BackupState::PendingRecovery
+            }
+        } else {
+            BackupState::NotChanged
+        };
         Ok(CommitOutcome::Published {
             directory_synced,
-            previous_backup: BackupState::NotChanged,
+            previous_backup,
         })
     }
 
@@ -462,10 +483,26 @@ fn check_regular(path: &Path) -> Result<bool, StorageError> {
 }
 
 fn read_regular(path: &Path) -> Result<Option<Vec<u8>>, StorageError> {
-    if !check_regular(path)? {
-        return Ok(None);
-    }
+    let expected = match fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_file() => meta,
+        Ok(_) => return Err(StorageError::InvalidPath),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(io_error("inspect", e)),
+    };
     let file = File::open(path).map_err(|e| io_error("open", e))?;
+    let actual = file.metadata().map_err(|e| io_error("inspect open", e))?;
+    if !actual.is_file() {
+        return Err(StorageError::InvalidPath);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if expected.dev() != actual.dev() || expected.ino() != actual.ino() {
+            return Err(StorageError::ExternalChange);
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = expected;
     let mut bytes = Vec::new();
     file.take(MAX_STATE_BYTES + 1)
         .read_to_end(&mut bytes)
@@ -501,12 +538,14 @@ fn publish(
         filename,
         &format!(".vyn-tmp-{}", uuid::Uuid::new_v4()),
     );
+    // Declare cleanup before file so the file handle closes before unlinking on error.
+    let mut cleanup = OwnedTemp(None);
     let mut file = private_options()
         .write(true)
         .create_new(true)
         .open(&temp)
         .map_err(|e| io_error("create temporary", e))?;
-    let mut cleanup = OwnedTemp(Some(temp.clone()));
+    cleanup.0 = Some(temp.clone());
     file.write_all(bytes)
         .map_err(|e| io_error("write temporary", e))?;
     file.sync_all().map_err(|e| io_error("sync temporary", e))?;
@@ -948,6 +987,164 @@ mod tests {
             AtomicStore::open(&link_dir.path()),
             Err(StorageError::InvalidPath)
         ));
+        assert!(!link_dir.named("app.ron.vyn-core-lock").exists());
         assert_eq!(fs::read(other.path()).unwrap(), payload);
+    }
+
+    #[test]
+    fn restore_from_pending_recovery_is_idempotent_and_preserves_rescue() {
+        let scratch = Sandbox::new();
+        let v0 = write_fixture(&scratch);
+        let mut store = AtomicStore::open(&scratch.path()).unwrap();
+        store.save_session(&session_at(11000)).unwrap();
+        let v1 = fs::read(scratch.path()).unwrap();
+        assert_eq!(
+            fs::read(scratch.named("app.ron.vyn-core-prev")).unwrap(),
+            v0
+        );
+        let backup = scratch.named("app.ron.vyn-core-prev");
+        let res = store
+            .save_with_before_publish(&session_at(12000), || {
+                fs::remove_file(&backup).unwrap();
+                fs::create_dir(&backup).unwrap();
+                Ok(())
+            })
+            .unwrap();
+        assert!(matches!(
+            res,
+            CommitOutcome::Published {
+                previous_backup: BackupState::PendingRecovery,
+                ..
+            }
+        ));
+        let v2 = fs::read(scratch.path()).unwrap();
+        assert_eq!(
+            fs::read(scratch.named("app.ron.vyn-core-pending")).unwrap(),
+            v1
+        );
+        fs::remove_dir(&backup).unwrap();
+        fs::write(&backup, &v0).unwrap();
+
+        // First rollback restores V1 from pending, saves V2 to rescue, and promotes pending.
+        let outcome = store.restore_previous().unwrap();
+        assert!(matches!(
+            outcome,
+            CommitOutcome::Published {
+                previous_backup: BackupState::Promoted { .. },
+                ..
+            }
+        ));
+        assert_eq!(fs::read(scratch.path()).unwrap(), v1);
+        assert_eq!(
+            fs::read(scratch.named("app.ron.vyn-core-before-rollback")).unwrap(),
+            v2
+        );
+        assert!(!scratch.named("app.ron.vyn-core-pending").exists());
+        assert_eq!(fs::read(&backup).unwrap(), v1);
+
+        // Retry is strictly idempotent: does not jump back to V0 or clobber rescue (V2).
+        assert_eq!(store.restore_previous().unwrap(), CommitOutcome::Unchanged);
+        assert_eq!(fs::read(scratch.path()).unwrap(), v1);
+        assert_eq!(
+            fs::read(scratch.named("app.ron.vyn-core-before-rollback")).unwrap(),
+            v2
+        );
+    }
+
+    #[test]
+    fn full_session_allowlist_and_cross_profile_refusal() {
+        #[cfg_attr(not(feature = "mobile-queue"), allow(unused_mut))]
+        let mut full = json!({
+            "queue": [{
+                "id": "track-full",
+                "title": "Full Fixture",
+                "artists": [{"name": "Artist A", "id": "art-1"}],
+                "album": {"name": "Album A", "id": "alb-1"},
+                "duration": 185,
+                "thumbs": [{"url": "https://example.invalid/a.jpg", "width": 544, "height": 544}],
+                "track_nr": 2,
+                "plays": 4200,
+                "music_video": true,
+                "video": true,
+                "explicit": true,
+                "stands_for": "orig-vid"
+            }],
+            "index": 0,
+            "position_ms": 42000,
+            "duration_ms": 185000,
+            "listened_at": 1700000000u64,
+            "playing_as": {
+                "id": "song-ver",
+                "title": "Song Version",
+                "artists": [{"name": "Artist A", "id": null}],
+                "album": null,
+                "duration": 180,
+                "thumbs": [],
+                "track_nr": null,
+                "plays": null
+            },
+            "unshuffled": ["track-full"],
+            "mixed": ["track-mix"],
+            "queue_radio_rows": [0],
+            "queue_manual_rows": [],
+            "queue_joined_ids": ["track-full"],
+            "list": {"Playlist": "pl-1"}
+        });
+        #[cfg(feature = "mobile-queue")]
+        {
+            full["mobile_closed"] = json!(true);
+            full["mobile_shuffle_mode"] = json!("Balanced");
+            full["mobile_shuffle_pins"] = json!(["track-full"]);
+            full["list"] = json!("MobileFiles");
+        }
+        let raw = original_with_session(&full.to_string());
+        let mut doc = LegacyDocument::decode(&raw).unwrap();
+        let mut decoded = doc.session().unwrap().unwrap();
+        decoded.position_ms = 55000;
+        doc.replace_session(&decoded).unwrap();
+        let roundtrip = LegacyDocument::decode(&doc.encode().unwrap())
+            .unwrap()
+            .session()
+            .unwrap()
+            .unwrap();
+        assert_eq!(roundtrip.position_ms, 55000);
+
+        #[cfg(not(feature = "mobile-queue"))]
+        {
+            let mut mobile_saved = session_value();
+            mobile_saved["mobile_closed"] = json!(true);
+            let mut desktop_doc =
+                LegacyDocument::decode(&original_with_session(&mobile_saved.to_string())).unwrap();
+            assert_eq!(
+                desktop_doc.replace_session(&session_at(9000)),
+                Err(StorageError::UnsupportedSessionFields)
+            );
+        }
+    }
+
+    #[test]
+    fn corrupt_pending_and_oversized_state_are_rejected_without_mutation() {
+        let scratch = Sandbox::new();
+        let original = write_fixture(&scratch);
+        let backup = original_with_session(&session_at(3000).position_ms.to_string());
+        fs::write(scratch.named("app.ron.vyn-core-prev"), &backup).unwrap();
+        fs::write(scratch.named("app.ron.vyn-core-pending"), b"corrupt {").unwrap();
+        let mut store = AtomicStore::open(&scratch.path()).unwrap();
+        assert_eq!(
+            store.finalize_pending_backup(),
+            Err(StorageError::InvalidOuter)
+        );
+        assert_eq!(store.restore_previous(), Err(StorageError::InvalidOuter));
+        assert_eq!(fs::read(scratch.path()).unwrap(), original);
+        assert_eq!(
+            fs::read(scratch.named("app.ron.vyn-core-prev")).unwrap(),
+            backup
+        );
+
+        let oversized = vec![b' '; (MAX_STATE_BYTES as usize) + 1];
+        assert!(matches!(
+            LegacyDocument::decode(&oversized),
+            Err(StorageError::TooLarge)
+        ));
     }
 }
