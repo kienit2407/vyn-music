@@ -1189,3 +1189,19 @@ open-source Rust protocol & DSP logic from legacy `src/` has been ported directl
 | `flutter analyze --no-pub` (all modified Flutter files) | **0 issues** |
 | `flutter test --no-pub` (full non-FFI suite) | **197/197 PASS** (Jam tests removed per PO cut; `vyn://jam` fallback verified) |
 | `python3 docs/migration/verify_phase0.py` | **21/21 PASS** |
+
+## [53] Upstream Delta Sync (`grapedjuice/aeri` +20 & `grapedjuice/aeri-mobile` +13 commits)
+
+Ported mobile-applicable bug fixes and features from the latest upstream commits:
+- **Rust `vyn_core::lyrics`:** `#1531` (`should_romanize` preserves original script for opted-out languages) and `#1582` (`qq_music_accent_penalty` demotes accent-stripped QQ Music lyrics).
+- **Downloads (`DownloadsController`):** `#61`/`#121` (`keptPlaylistIds`, `toggleKeepPlaylistOffline`, `syncKeptPlaylistTracks`) and `#118` (`customDownloadFolder` with path-traversal guard).
+- **Now Playing (`NowPlayingScreen`):** `#102` (tap artist name to open Artist Detail) and `#123`/`#124` (`Full cover` toggle with `selected` Semantics).
+- **Aeri Link (`SafeLinkSettingsFilter`):** `#115` (`remoteSpeed` clamped `0.5..2.0` + `remoteEffectsPreset` while preserving strict secret stripping).
+- **Settings (`DiagnosticLogExporter` + About pane):** `#126`/`#78` (`Copy bug report log` with strict secret/token/path redaction) and `#101` (instant language switch without restart).
+
+| Check | Result |
+|---|---|
+| `cargo test --manifest-path crates/vyn_core/Cargo.toml --lib` | **114/114 PASS** (+1 upstream lyrics delta test) |
+| `flutter analyze --no-pub` (all modified files + new test) | **0 issues** |
+| `flutter test --no-pub` (all 24 non-FFI test files) | **202/202 PASS** (+5 Upstream Delta tests) |
+| `python3 docs/migration/verify_phase0.py` | **21/21 PASS** |

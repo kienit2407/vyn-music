@@ -13,6 +13,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../design_system/design_system.dart';
+import '../../domain/services/diagnostic_log_exporter.dart';
 import '../../domain/services/settings_backup.dart';
 import '../../domain/services/settings_legacy_ron.dart';
 import '../../domain/services/settings_updates.dart';
@@ -482,6 +483,62 @@ class AboutSettingsPane extends ConsumerWidget {
           ),
           const SizedBox(height: 6),
         ],
+        const SizedBox(height: 8),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: VynPressable(
+            key: const Key('settings-export-bug-report-btn'),
+            semanticLabel: 'Copy sanitized bug report log to clipboard',
+            borderRadius: 999,
+            onPressed: () {
+              final report = DiagnosticLogExporter.buildSanitizedReport(
+                appVersion: '${VynAppInfo.version} (${VynAppInfo.build})',
+                activeThemeId: theme.preset.id,
+                activeLanguageCode: 'system',
+                playbackStatus: 'active-owner',
+                recentEvents: const ['Vyn Mobile diagnostic export requested'],
+              );
+              Clipboard.setData(ClipboardData(text: report));
+            },
+            child: ExcludeSemantics(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: theme.colors.surfaceElevated,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: theme.colors.divider,
+                    width: theme.highContrast ? 1.5 : 1.0,
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 9,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      VynIcon.id(
+                        VynIconId.copy,
+                        size: 16,
+                        color: theme.colors.textPrimary,
+                        excludeFromSemantics: true,
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        'Copy bug report log',
+                        style: theme.typography.bodySmall.copyWith(
+                          color: theme.colors.textPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
         const SizedBox(height: 8),
         const SettingsInlineBanner(
           message:

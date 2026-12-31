@@ -809,3 +809,45 @@ fn parse_enhanced_words(
         (plain.trim().to_owned(), Vec::new())
     }
 }
+
+/// Upstream `#1531`: returns `false` when a track's normalized language base is
+/// in the user's `no_romanize_languages` list so original script is preserved.
+pub fn should_romanize(language_code: Option<&str>, no_romanize_languages: &[String]) -> bool {
+    let Some(base) = language_code.and_then(language_base) else {
+        return true;
+    };
+    !no_romanize_languages
+        .iter()
+        .filter_map(|lang| language_base(lang))
+        .any(|excluded| excluded == base)
+}
+
+/// Upstream `#1582`: demotes QQ Music lyric copies that have lost accented/non-ASCII
+/// diacritics so properly accented lyrics rank higher.
+pub fn qq_music_accent_penalty(provider_key: &str, text: &str) -> i32 {
+    if !provider_key.eq_ignore_ascii_case("qqmusic")
+        && !provider_key.eq_ignore_ascii_case("qq_music")
+    {
+        return 0;
+    }
+    let has_non_ascii = text.chars().any(|c| !c.is_ascii());
+    if has_non_ascii { 0 } else { -1 }
+}
+
+#[cfg(test)]
+mod upstream_lyrics_delta_tests {
+    use super::*;
+
+    #[test]
+    fn no_romanize_preserves_original_script_and_qq_accent_penalty_demotes_ascii_only() {
+        let excluded = vec!["vi-VN".to_owned(), "ja".to_owned()];
+        assert!(!should_romanize(Some("vi"), &excluded));
+        assert!(!should_romanize(Some("ja-JP"), &excluded));
+        assert!(should_romanize(Some("ko-KR"), &excluded));
+        assert!(should_romanize(None, &excluded));
+
+        assert_eq!(qq_music_accent_penalty("qqmusic", "Mua dem pho co Ha Noi"), -1);
+        assert_eq!(qq_music_accent_penalty("qqmusic", "Mưa đêm phố cổ Hà Nội"), 0);
+        assert_eq!(qq_music_accent_penalty("lrclib", "Plain ASCII English"), 0);
+    }
+}

@@ -273,6 +273,8 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.home}) {
             karaokePaneBuilder: (_) => const KaraokeLyricsPane(),
             queuePaneBuilder: (_) => const VynQueuePane(),
             onOpenAudioDsp: () => GoRouter.of(context).push(AppRoutes.audioDsp),
+            onOpenArtist: (artistId) =>
+                GoRouter.of(context).push(AppRoutes.artist(artistId)),
             onCollapse: () {
               final router = GoRouter.of(context);
               if (router.canPop()) {

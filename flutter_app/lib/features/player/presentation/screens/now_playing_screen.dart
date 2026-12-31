@@ -50,6 +50,7 @@ class NowPlayingScreen extends ConsumerStatefulWidget {
     super.key,
     this.onCollapse,
     this.onOpenAudioDsp,
+    this.onOpenArtist,
     this.onHeaderDragStart,
     this.onHeaderDragUpdate,
     this.onHeaderDragEnd,
@@ -60,6 +61,7 @@ class NowPlayingScreen extends ConsumerStatefulWidget {
 
   final VoidCallback? onCollapse;
   final VoidCallback? onOpenAudioDsp;
+  final ValueChanged<String>? onOpenArtist;
   final GestureDragStartCallback? onHeaderDragStart;
   final GestureDragUpdateCallback? onHeaderDragUpdate;
   final GestureDragEndCallback? onHeaderDragEnd;
@@ -74,6 +76,7 @@ class NowPlayingScreen extends ConsumerStatefulWidget {
 class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
   bool _toolsOpen = false;
   bool _outputOpen = false;
+  bool _fullScreenCover = false;
 
   @override
   Widget build(BuildContext context) {
@@ -395,6 +398,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                         if (adv.canSwitchToVideo) const VynSongVideoSwitch(),
                         _buildToolsToggleButton(theme),
                         _buildOutputToggleButton(theme),
+                        _buildFullScreenCoverButton(theme),
                       ],
                     ),
                     const SizedBox(height: 10),
@@ -523,6 +527,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                   if (adv.canSwitchToVideo) const VynSongVideoSwitch(),
                   _buildToolsToggleButton(theme),
                   _buildOutputToggleButton(theme),
+                  _buildFullScreenCoverButton(theme),
                 ],
               ),
               const SizedBox(height: 10),
@@ -603,6 +608,64 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
       minPaneWidth: 290.0,
       startPane: startPane,
       endPane: endPane,
+    );
+  }
+
+  Widget _buildFullScreenCoverButton(VynThemeData theme) {
+    return VynPressable(
+      key: const Key('now-playing-fullscreen-cover-toggle'),
+      selected: _fullScreenCover,
+      semanticLabel: _fullScreenCover
+          ? 'Disable full-screen cover'
+          : 'Enable full-screen cover',
+      borderRadius: 999.0,
+      onPressed: () => setState(() => _fullScreenCover = !_fullScreenCover),
+      child: ExcludeSemantics(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: _fullScreenCover
+                ? theme.colors.surfaceElevated
+                : theme.colors.surface,
+            borderRadius: BorderRadius.circular(999.0),
+            border: Border.all(
+              color: _fullScreenCover
+                  ? (theme.highContrast
+                        ? theme.colors.textPrimary
+                        : theme.colors.accent)
+                  : theme.colors.divider,
+              width: (_fullScreenCover || theme.highContrast) ? 1.5 : 1.0,
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                VynIcon.id(
+                  VynIconId.maximize2,
+                  size: 16,
+                  color: _fullScreenCover
+                      ? (theme.highContrast
+                            ? theme.colors.textPrimary
+                            : theme.colors.accent)
+                      : theme.colors.textPrimary,
+                  excludeFromSemantics: true,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  _fullScreenCover ? 'Full cover: On' : 'Full cover',
+                  style: theme.typography.caption.copyWith(
+                    color: theme.colors.textPrimary,
+                    fontWeight: _fullScreenCover
+                        ? FontWeight.w600
+                        : FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -823,13 +886,61 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
               ),
               if (!hideSecondaryMetadata) ...[
                 const SizedBox(height: 4),
-                Text(
-                  artist,
-                  key: const Key('now-playing-artist'),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.typography.artist,
-                ),
+                if (widget.onOpenArtist != null &&
+                    track != null &&
+                    track.artists.any((a) => a.id != null && a.id!.isNotEmpty))
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      for (var i = 0; i < track.artists.length; i++)
+                        if (track.artists[i].id != null &&
+                            track.artists[i].id!.isNotEmpty)
+                          VynPressable(
+                            key: Key('now-playing-artist-${track.artists[i].id}'),
+                            semanticLabel: 'Open artist ${track.artists[i].name}',
+                            borderRadius: 8,
+                            onPressed: () =>
+                                widget.onOpenArtist!(track.artists[i].id!),
+                            child: ExcludeSemantics(
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 2,
+                                ),
+                                child: Text(
+                                  track.artists[i].name,
+                                  key: i == 0
+                                      ? const Key('now-playing-artist')
+                                      : null,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.typography.artist.copyWith(
+                                    decoration: TextDecoration.underline,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          )
+                        else
+                          Text(
+                            track.artists[i].name,
+                            key: i == 0
+                                ? const Key('now-playing-artist')
+                                : null,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.typography.artist,
+                          ),
+                    ],
+                  )
+                else
+                  Text(
+                    artist,
+                    key: const Key('now-playing-artist'),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.typography.artist,
+                  ),
               ],
             ],
           ),

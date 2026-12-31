@@ -101,6 +101,9 @@ abstract final class SafeLinkSettingsFilter {
     'reduceMotion',
     'gaplessPlayback',
     'skipSilence',
+    // Upstream `#115`: remote speed & audio effects preset control over Link.
+    'remoteSpeed',
+    'remoteEffectsPreset',
   };
 
   static final RegExp _secretKeyPattern = RegExp(
@@ -116,6 +119,10 @@ abstract final class SafeLinkSettingsFilter {
       if (!allowedKeys.contains(entry.key)) continue;
       if (_secretKeyPattern.hasMatch(entry.key)) continue;
       final value = entry.value;
+      if (entry.key == 'remoteSpeed' && value is num && value.isFinite) {
+        result[entry.key] = value.toDouble().clamp(0.5, 2.0);
+        continue;
+      }
       if (value is String || value is bool || value is num) {
         result[entry.key] = value;
       }

@@ -17,6 +17,8 @@ class DownloadsUiState {
     this.isProcessingQueue = false,
     this.isOnWifi = true,
     this.confirmClearCacheOpen = false,
+    this.keptPlaylistIds = const <String>{},
+    this.customDownloadFolder,
     this.noticeMessage,
     this.errorMessage,
   });
@@ -26,6 +28,12 @@ class DownloadsUiState {
   final bool isProcessingQueue;
   final bool isOnWifi;
   final bool confirmClearCacheOpen;
+
+  /// Upstream `#61` / `#121`: playlists kept synchronized for offline download.
+  final Set<String> keptPlaylistIds;
+
+  /// Upstream `#118`: optional user-chosen folder for saving downloaded audio files.
+  final String? customDownloadFolder;
   final String? noticeMessage;
   final String? errorMessage;
 
@@ -35,6 +43,9 @@ class DownloadsUiState {
     bool? isProcessingQueue,
     bool? isOnWifi,
     bool? confirmClearCacheOpen,
+    Set<String>? keptPlaylistIds,
+    String? customDownloadFolder,
+    bool clearCustomDownloadFolder = false,
     String? noticeMessage,
     bool clearNotice = false,
     String? errorMessage,
@@ -47,6 +58,10 @@ class DownloadsUiState {
       isOnWifi: isOnWifi ?? this.isOnWifi,
       confirmClearCacheOpen:
           confirmClearCacheOpen ?? this.confirmClearCacheOpen,
+      keptPlaylistIds: keptPlaylistIds ?? this.keptPlaylistIds,
+      customDownloadFolder: clearCustomDownloadFolder
+          ? null
+          : (customDownloadFolder ?? this.customDownloadFolder),
       noticeMessage: clearNotice ? null : (noticeMessage ?? this.noticeMessage),
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
     );
@@ -61,6 +76,8 @@ class DownloadsUiState {
           other.isProcessingQueue == isProcessingQueue &&
           other.isOnWifi == isOnWifi &&
           other.confirmClearCacheOpen == confirmClearCacheOpen &&
+          setEquals(other.keptPlaylistIds, keptPlaylistIds) &&
+          other.customDownloadFolder == customDownloadFolder &&
           other.noticeMessage == noticeMessage &&
           other.errorMessage == errorMessage;
 
@@ -71,6 +88,8 @@ class DownloadsUiState {
     isProcessingQueue,
     isOnWifi,
     confirmClearCacheOpen,
+    Object.hashAllUnordered(keptPlaylistIds),
+    customDownloadFolder,
     noticeMessage,
     errorMessage,
   );
@@ -656,6 +675,74 @@ class DownloadsController extends StateNotifier<DownloadsUiState> {
     });
     _persistChain = run.then((_) {});
     return run;
+  }
+
+  /// Upstream `#61` / `#121`: marks or unmarks a playlist to stay downloaded
+  /// offline as new tracks are added to it.
+  void toggleKeepPlaylistOffline(String playlistId) {
+    final trimmed = playlistId.trim();
+    if (trimmed.isEmpty) return;
+    final next = Set<String>.from(state.keptPlaylistIds);
+    final added = next.add(trimmed);
+    if (!added) {
+      next.remove(trimmed);
+    }
+    state = state.copyWith(
+      keptPlaylistIds: Set<String>.unmodifiable(next),
+      noticeMessage: added
+          ? 'Playlist kept offline — newly added tracks will queue automatically.'
+          : 'Stopped keeping playlist synchronized offline.',
+      clearError: true,
+    );
+  }
+
+  /// Upstream `#61`: queues newly added tracks for a kept playlist without
+  /// re-downloading tracks already present in the download vault.
+  Future<int> syncKeptPlaylistTracks(
+    String playlistId,
+    List<TrackEntity> tracks,
+  ) async {
+    if (!state.keptPlaylistIds.contains(playlistId.trim())) {
+      return 0;
+    }
+    final existingIds = state.vault.downloads.map((d) => d.track.id).toSet();
+    var queued = 0;
+    for (final track in tracks) {
+      if (existingIds.contains(track.id)) continue;
+      final ok = await enqueueDownload(track: track);
+      if (ok) {
+        existingIds.add(track.id);
+        queued++;
+      }
+    }
+    return queued;
+  }
+
+  /// Upstream `#118`: sets or clears a user-chosen destination folder for
+  /// downloaded files (validating non-empty path without path traversal).
+  bool setCustomDownloadFolder(String? folderPath) {
+    if (folderPath == null || folderPath.trim().isEmpty) {
+      state = state.copyWith(
+        clearCustomDownloadFolder: true,
+        noticeMessage: 'Downloads will be saved to Vyn app storage.',
+        clearError: true,
+      );
+      return true;
+    }
+    final normalized = folderPath.trim();
+    if (normalized.contains('..')) {
+      state = state.copyWith(
+        errorMessage: 'Invalid download folder path.',
+        clearNotice: true,
+      );
+      return false;
+    }
+    state = state.copyWith(
+      customDownloadFolder: normalized,
+      noticeMessage: 'Custom download folder selected.',
+      clearError: true,
+    );
+    return true;
   }
 
   static String _formatBytes(int bytes) {
