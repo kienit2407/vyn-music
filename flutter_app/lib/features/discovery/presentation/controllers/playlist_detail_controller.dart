@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/errors/app_failure.dart';
+import '../../../library/domain/entities/library_entities.dart';
+import '../../../library/presentation/providers/library_providers.dart';
 import '../../domain/entities/discovery_entities.dart';
 import '../../domain/repositories/discovery_repository.dart';
 import '../providers/discovery_providers.dart';
@@ -176,13 +178,18 @@ class PlaylistDetailUiState {
 /// auto-plays), reorder, removal + Undo, and explicit unauthorized-edit refusal
 /// (`FEATURE_PARITY.md` Playlist detail/mutation row).
 class PlaylistDetailController extends StateNotifier<PlaylistDetailUiState> {
-  PlaylistDetailController(this._repo, this.playlistId)
-    : super(const PlaylistDetailUiState()) {
+  PlaylistDetailController(
+    this._repo,
+    this.playlistId, {
+    PlaylistDetailEntity? Function(String id)? libraryPlaylistResolver,
+  }) : _libraryPlaylistResolver = libraryPlaylistResolver,
+       super(const PlaylistDetailUiState()) {
     unawaited(load());
   }
 
   final DiscoveryRepository _repo;
   final String playlistId;
+  final PlaylistDetailEntity? Function(String id)? _libraryPlaylistResolver;
   int _requestId = 0;
 
   Future<void> load() async {
@@ -195,7 +202,9 @@ class PlaylistDetailController extends StateNotifier<PlaylistDetailUiState> {
       );
     }
     try {
-      final detail = await _repo.fetchPlaylistDetail(playlistId);
+      final detail =
+          await _repo.fetchPlaylistDetail(playlistId) ??
+          _libraryPlaylistResolver?.call(playlistId);
       if (!mounted || reqId != _requestId) return;
       if (detail == null) {
         state = state.copyWith(status: PlaylistDetailStatus.notFound);
@@ -365,5 +374,38 @@ final playlistDetailControllerProvider = StateNotifierProvider.autoDispose
       (ref, playlistId) => PlaylistDetailController(
         ref.watch(discoveryRepositoryProvider),
         playlistId,
+        libraryPlaylistResolver: (id) {
+          final snapshot = ref.read(libraryControllerProvider).snapshot;
+          final candidates = <LibraryPlaylistEntity>[
+            ...snapshot.devicePlaylists,
+            if (snapshot.accountIdentity.isSignedIn) ...snapshot.accountPlaylists,
+          ];
+          for (final pl in candidates) {
+            if (pl.id == id) {
+              return PlaylistDetailEntity(
+                summary: PlaylistSummaryEntity(
+                  id: pl.id,
+                  title: pl.title,
+                  curator: pl.scope == LibraryIdentityScope.deviceLocal
+                      ? 'On this device'
+                      : 'Account',
+                  accentArgb: pl.customCoverAccentArgb,
+                  trackCount: pl.entries.length,
+                  isEditable: !pl.isReadOnly,
+                ),
+                description: pl.description,
+                entries: [
+                  for (final entry in pl.entries)
+                    PlaylistTrackEntryEntity(
+                      occurrenceId: entry.occurrenceId,
+                      track: entry.track,
+                      accentArgb: entry.accentArgb,
+                    ),
+                ],
+              );
+            }
+          }
+          return null;
+        },
       ),
     );

@@ -8,6 +8,7 @@ import '../../features/discovery/presentation/screens/artist_detail_screen.dart'
 import '../../features/discovery/presentation/screens/playlist_detail_screen.dart';
 import '../../features/explore/presentation/screens/explore_screen.dart';
 import '../../features/home/presentation/screens/home_screen.dart';
+import '../../features/library/presentation/screens/library_screen.dart';
 import '../../features/lyrics/presentation/widgets/karaoke_lyrics_pane.dart';
 import '../../features/player/presentation/screens/now_playing_screen.dart';
 import '../../features/player/presentation/widgets/vyn_expandable_player_host.dart';
@@ -186,12 +187,14 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.home}) {
             routes: [
               GoRoute(
                 path: AppRoutes.library,
-                pageBuilder: (context, state) => const NoTransitionPage(
-                  child: _VynTabShellView(
-                    tabKey: Key('tab-library'),
-                    title: 'Library',
-                    subtitle: 'Saved playlists, offline downloads, and local files.',
-                    iconId: VynIconId.library,
+                pageBuilder: (context, state) => NoTransitionPage(
+                  child: LibraryScreen(
+                    onOpenAlbum: (id) =>
+                        GoRouter.of(context).push(AppRoutes.album(id)),
+                    onOpenArtist: (id) =>
+                        GoRouter.of(context).push(AppRoutes.artist(id)),
+                    onOpenPlaylist: (id) =>
+                        GoRouter.of(context).push(AppRoutes.playlist(id)),
                   ),
                 ),
               ),
