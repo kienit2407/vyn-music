@@ -11,10 +11,12 @@ import '../../features/downloads/presentation/screens/cached_library_screen.dart
 import '../../features/downloads/presentation/screens/downloads_screen.dart';
 import '../../features/explore/presentation/screens/explore_screen.dart';
 import '../../features/home/presentation/screens/home_screen.dart';
+import '../../features/jam/presentation/screens/jam_screen.dart';
 import '../../features/library/presentation/screens/library_screen.dart';
 import '../../features/library/presentation/screens/local_library_screen.dart';
 import '../../features/library/presentation/screens/recap_screen.dart';
 import '../../features/library/presentation/screens/recognized_history_screen.dart';
+import '../../features/link/presentation/screens/link_screen.dart';
 import '../../features/lyrics/presentation/widgets/karaoke_lyrics_pane.dart';
 import '../../features/player/presentation/screens/now_playing_screen.dart';
 import '../../features/player/presentation/widgets/vyn_expandable_player_host.dart';
@@ -40,6 +42,8 @@ abstract final class AppRoutes {
   static const String audioDsp = '/audio';
   static const String queue = '/queue';
   static const String recognize = '/recognize';
+  static const String jam = '/jam';
+  static const String link = '/link';
   static const String settings = '/settings';
   static const String albumPath = '/album/:id';
   static const String artistPath = '/artist/:id';
@@ -84,6 +88,8 @@ abstract final class AppRoutes {
         'audio' => audioDsp,
         'queue' => queue,
         'recognize' => recognize,
+        'jam' => jam,
+        'link' => link,
         'settings' => settings,
         _ => home,
       };
@@ -110,6 +116,8 @@ abstract final class AppRoutes {
       audioDsp ||
       queue ||
       recognize ||
+      jam ||
+      link ||
       settings => path,
       _ => home,
     };
@@ -447,6 +455,36 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.home}) {
             },
             onOpenHistory: () =>
                 GoRouter.of(context).push(AppRoutes.libraryRecognized),
+          ),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.jam,
+        pageBuilder: (context, state) => NoTransitionPage(
+          child: JamScreen(
+            onBack: () {
+              final router = GoRouter.of(context);
+              if (router.canPop()) {
+                router.pop();
+              } else {
+                router.go(AppRoutes.home);
+              }
+            },
+          ),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.link,
+        pageBuilder: (context, state) => NoTransitionPage(
+          child: LinkScreen(
+            onBack: () {
+              final router = GoRouter.of(context);
+              if (router.canPop()) {
+                router.pop();
+              } else {
+                router.go(AppRoutes.home);
+              }
+            },
           ),
         ),
       ),
