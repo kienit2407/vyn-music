@@ -260,11 +260,12 @@ jobs:
           archs="$(xcrun lipo -archs "$runner")"
           echo "Runner archs: $archs"
           echo "$archs" | grep -q 'arm64'
-          if ! xcrun nm -gU "$runner" | grep -E 'frb_(pde_ffi_dispatcher_primary|get_rust_content_hash)'; then
-            echo "::error::FRB symbols missing from Runner binary; sample symbols from libvyn_bridge_frb.a:"
-            xcrun nm -gU ios/Runner/libvyn_bridge_frb.a 2>&1 | grep 'frb_' | head -n 10 | while IFS= read -r l; do
+          if ! xcrun nm -gU "$runner" | grep -E 'pde_ffi_dispatcher_primary|get_rust_content_hash'; then
+            echo "::error::FRB dispatcher symbols missing from Runner binary; sample symbols from Runner:"
+            xcrun nm -gU "$runner" 2>&1 | grep -E 'frb|vyn_bridge' | head -n 10 | while IFS= read -r l; do
               printf '::error::%s\n' "$l"
             done
             exit 1
           fi
-          echo "Verified iOS arm64 Runner.app links live FRB Rust FFI symbols"
+          xcrun vtool -show-build "$runner" | grep -q 'minos 17.0'
+          echo "Verified iOS 17.0+ arm64 Runner.app links live FRB Rust FFI symbols"
