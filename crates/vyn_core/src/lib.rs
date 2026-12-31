@@ -3,6 +3,7 @@
 
 pub mod hidden;
 pub mod jam_entry;
+pub mod local_audio;
 pub mod model;
 pub mod playback;
 pub mod queue;

@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 
 use super::engine::PlaybackEngine;
 use super::types::{
-    AudioOutput, Clock, CommandAck, CommandEnvelope, CoreEvent, PlaybackError, PlaybackSnapshot,
-    QueueSnapshot, SessionPersistence,
+    AudioCallback, AudioOutput, Clock, Command, CommandAck, CommandEnvelope, CommandSource,
+    CoreEvent, PlaybackError, PlaybackSnapshot, QueueSnapshot, SessionPersistence,
 };
 
 const DEFAULT_COMMAND_QUEUE_BOUND: usize = 128;
@@ -24,6 +24,9 @@ enum ActorMsg {
         envelope: CommandEnvelope,
         reply: mpsc::SyncSender<CommandAck>,
     },
+    /// Non-blocking audio/media callback posted from worker threads without waiting for an ack,
+    /// structurally preventing AB-BA deadlocks with `AudioOutput::shutdown()`.
+    Callback(AudioCallback),
     Subscribe {
         capacity: usize,
         reply: mpsc::SyncSender<EventSubscription>,
@@ -264,6 +267,12 @@ impl PlaybackActor {
                             let _ = reply.send(step.ack);
                             fanout(&mut subscribers, &step.events);
                         }
+                        ActorMsg::Callback(callback) => {
+                            let envelope = CommandEnvelope::new(0, Command::Callback(callback))
+                                .with_source(CommandSource::System);
+                            let step = engine.handle(envelope);
+                            fanout(&mut subscribers, &step.events);
+                        }
                         ActorMsg::Subscribe { capacity, reply } => {
                             let (slot, sub) = SubscriberSlot::new(capacity);
                             let initial = [
@@ -357,6 +366,21 @@ impl PlaybackHandle {
             Err(TrySendError::Full(_)) => Err(PlaybackError::QueueFull),
             Err(TrySendError::Disconnected(_)) => Err(PlaybackError::OwnerClosed),
         }
+    }
+
+    /// Post an asynchronous audio/media callback without blocking for a synchronous ack.
+    /// Audio worker threads MUST use this instead of `send()` to prevent AB-BA deadlocks
+    /// when `PlaybackActor::shutdown()` joins the audio worker.
+    pub fn post_callback(&self, callback: AudioCallback) -> Result<(), PlaybackError> {
+        if self.is_closed() {
+            return Err(PlaybackError::OwnerClosed);
+        }
+        self.tx
+            .try_send(ActorMsg::Callback(callback))
+            .map_err(|e| match e {
+                TrySendError::Full(_) => PlaybackError::QueueFull,
+                TrySendError::Disconnected(_) => PlaybackError::OwnerClosed,
+            })
     }
 
     /// Subscribe to canonical snapshots + events with default bounded capacity.

@@ -367,3 +367,54 @@ Actual pinned Cargo results on macOS ARM64 (`rustc 1.100.1`, `--offline --locked
 Next gate (`[13]`): real local authorized audio file decode into an observed PCM
 sink (seek / pause / resume / EOF timing) per `BRIDGE_CONTRACT.md` Step 3.
 Phase 1 native/device/performance baseline remains OPEN.
+
+## [13] Phase 2D final gate: Local RIFF/WAVE decoder, observed PCM sink & deadlock-free callbacks
+
+Added `crates/vyn_core::local_audio` (`WavReader`, `LocalMediaResolver`,
+`PcmSink`, `LocalAudioOutput`, `CallbackBinder`), non-blocking
+`PlaybackHandle::post_callback` (`ActorMsg::Callback`) in `playback/actor.rs`,
+and 5 end-to-end integration tests in `crates/vyn_core/tests/local_audio_decode.rs`
+using original synthetic WAV fixtures generated in test-owned temp directories
+(zero copyrighted media, zero network access, zero new crate dependencies,
+`#![forbid(unsafe_code)]`).
+
+Key invariants verified across two independent review rounds (3 blocking defects
++ 2 hardening items caught and resolved before commit):
+
+- **Real local file decoding:** parses RIFF/WAVE containers (PCM16, PCM24 with
+  exact 24-bit sign-extension, IEEE Float32 with `NaN`/`Inf` sanitization and
+  `[-1.0, 1.0]` clamping), mono/stereo, word-aligned odd-length chunks,
+  `data`-before-`fmt`, `MAX_RIFF_CHUNKS = 1024`, Unix `(dev, ino)` symlink/regular
+  validation, and 256 MiB file cap.
+- **Observed PCM output & sample-accurate timing:** proves exact frame counts
+  decoded into `ObservedPcmSink`, measured output tone frequency (`440 Hz`,
+  `660 Hz`, and `300 Hz -> 1200 Hz` after seeking to exact frame `19_200`),
+  `0` frames decoded while paused, volume amplitude scaling (`0.25x`), playback
+  rate stepping (`2.0x`), and `NaN` volume/rate safety.
+- **Deadlock-free durable callback delivery & EOF races:** `CallbackPoster`
+  returns `Result<(), PlaybackError>`; transient `Position` drops on `QueueFull`
+  without reordering ahead of queued durable callbacks, while durable callbacks
+  (`Started`, `SeekFinished`, `Ended`, `Failed`) retry in `pending_durable` while
+  still polling `rx` and `stopping` so `shutdown()` joins without AB-BA deadlock
+  even at `command_bound = 1`. `ActiveStream` retains `ended: bool` across
+  Pause-vs-EOF races so `Resume` re-emits `Ended` and `Seek` resumes cleanly.
+- **Deadline-based pacing:** `next_decode_at` prevents control commands from
+  accelerating decode throughput.
+
+Actual pinned Cargo results on macOS ARM64 (`rustc 1.100.1`, `--offline --locked`, zero warnings):
+
+| Check | Result |
+|---|---|
+| Default core (unit + 5 local_audio + 8 model + 14 playback_owner + 5 queue + 5 session) | **131/131** (94 + 5 + 8 + 14 + 5 + 5) |
+| Explicit `mobile-queue` policy (unit + 5 local_audio + 8 model + 15 playback_owner + 6 queue + 5 session) | **134/134** (95 + 5 + 8 + 15 + 6 + 5) |
+| Current portable source baseline (`run_source_baseline.py --current`) | **69/69** |
+| Phase 0 source/doc verifier (`verify_phase0.py`) | **21/21** |
+| `cargo fmt --all -- --check` | PASS |
+| Independent local-audio decode & concurrency review | **PASS** |
+
+**Phase 2 Gate Status:** **CLOSED** (`vyn_core` domain, queue/shuffle/hidden,
+legacy session/storage atomic writer, headless single-owner playback engine &
+actor runtime, and real local WAV decode into an observed PCM sink all pass with
+independent review and zero GUI/network dependencies).
+Phase 1 native/device/performance baseline, Phase 3 upstream parity, and Phase 4+
+Flutter/FRB/CI host integration remain OPEN.
