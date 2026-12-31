@@ -1,10 +1,14 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../design_system/colors/vyn_preset_registry.dart';
+import '../../../../design_system/colors/vyn_theme_preset.dart';
 import '../../../library/domain/entities/library_entities.dart';
+import '../../domain/entities/settings_appearance.dart';
 import '../../domain/entities/settings_preferences.dart';
 import '../../domain/entities/settings_tab.dart';
 import '../../domain/repositories/settings_repository.dart';
+import 'theme_library.dart';
 
 @immutable
 class SettingsUiState {
@@ -79,6 +83,8 @@ class SettingsEffects {
     required this.syncLibraryIdentity,
     required this.applyPlayback,
     required this.applyNowPlayingAppearance,
+    required this.applyAppearance,
+    required this.applyAppIcon,
   });
 
   final Future<void> Function(LibraryAccountIdentity identity)
@@ -86,6 +92,13 @@ class SettingsEffects {
   final void Function(PlaybackSettingsEntity playback) applyPlayback;
   final void Function(NowPlayingAppearancePrefsEntity prefs)
   applyNowPlayingAppearance;
+  final void Function(
+    AppearanceSettingsEntity appearance,
+    List<VynThemePreset> customPresets,
+  )
+  applyAppearance;
+  final Future<AppIconApplyStatus> Function(AppIconOptionEntity option)
+  applyAppIcon;
 }
 
 class SettingsController extends StateNotifier<SettingsUiState> {
@@ -431,5 +444,223 @@ class SettingsController extends StateNotifier<SettingsUiState> {
       state.snapshot.copyWith(nowPlayingAppearance: prefs),
     );
     if (ok) _effects.applyNowPlayingAppearance(prefs);
+  }
+
+  Future<void> setHideSecondaryMetadata(bool value) =>
+      updateNowPlayingAppearance(
+        state.snapshot.nowPlayingAppearance.copyWith(
+          hideSecondaryMetadata: value,
+        ),
+      );
+
+  Future<void> setWrapLongTitles(bool value) => updateNowPlayingAppearance(
+    state.snapshot.nowPlayingAppearance.copyWith(wrapLongTitles: value),
+  );
+
+  Future<void> setShowPlaybackSource(bool value) => updateNowPlayingAppearance(
+    state.snapshot.nowPlayingAppearance.copyWith(showPlaybackSource: value),
+  );
+
+  Future<void> setCompactDensity(bool value) => updateNowPlayingAppearance(
+    state.snapshot.nowPlayingAppearance.copyWith(compactDensity: value),
+  );
+
+  // ---- Appearance & Themes -------------------------------------------------
+
+  Future<bool> _updateAppearance(
+    AppearanceSettingsEntity appearance, {
+    String? notice,
+  }) async {
+    final ok = await _commit(
+      state.snapshot.copyWith(appearance: appearance),
+      notice: notice,
+    );
+    if (ok) {
+      _effects.applyAppearance(
+        appearance,
+        ThemeLibrary.customPresets(appearance.customThemeJson),
+      );
+    }
+    return ok;
+  }
+
+  Future<void> updateAppearance(AppearanceSettingsEntity appearance) =>
+      _updateAppearance(appearance);
+
+  Future<void> setThemePreset(String id) async {
+    final appearance = state.snapshot.appearance;
+    final isBundled = VynPresetRegistry.bundledPresetIds.contains(id);
+    final isCustom = ThemeLibrary.customPresets(
+      appearance.customThemeJson,
+    ).any((preset) => preset.id == id);
+    if (!isBundled && !isCustom) {
+      state = state.copyWith(
+        errorMessage: 'Theme "$id" is not installed in this build.',
+      );
+      return;
+    }
+    if (appearance.selectedThemePresetId == id) return;
+    await _updateAppearance(
+      appearance.copyWith(selectedThemePresetId: id),
+      notice: 'Theme changed to $id.',
+    );
+  }
+
+  Future<void> setFontOverride(SettingsFontChoice? font) => _updateAppearance(
+    state.snapshot.appearance.copyWith(
+      fontOverride: font,
+      clearFontOverride: font == null,
+    ),
+  );
+
+  Future<void> setBrightnessMode(SettingsBrightnessMode mode) =>
+      _updateAppearance(state.snapshot.appearance.copyWith(brightnessMode: mode));
+
+  Future<void> setReducedTransparency(bool enabled) => _updateAppearance(
+    state.snapshot.appearance.copyWith(reducedTransparency: enabled),
+  );
+
+  Future<void> setHighContrast(bool enabled) => _updateAppearance(
+    state.snapshot.appearance.copyWith(highContrast: enabled),
+  );
+
+  Future<void> setReduceMotion(bool enabled) => _updateAppearance(
+    state.snapshot.appearance.copyWith(reduceMotion: enabled),
+  );
+
+  Future<void> setAnimationSpeed(double speed) => _updateAppearance(
+    state.snapshot.appearance.copyWith(animationSpeed: speed),
+  );
+
+  Future<void> setAppFontScale(double scale) => _updateAppearance(
+    state.snapshot.appearance.copyWith(appFontScale: scale),
+  );
+
+  /// Validates and stores a custom theme JSON payload losslessly.
+  ///
+  /// Importing an existing custom ID replaces (edits) that custom theme while
+  /// keeping every field and unknown value intact.
+  Future<bool> importCustomTheme(String rawJson, {bool select = true}) async {
+    final validation = ThemeLibrary.validateImport(rawJson);
+    if (!validation.isAccepted) {
+      state = state.copyWith(
+        errorMessage: validation.error,
+        clearNotice: true,
+      );
+      return false;
+    }
+    final preset = validation.preset!;
+    final appearance = state.snapshot.appearance;
+    final custom = <String>[];
+    var replaced = false;
+    for (final existing in appearance.customThemeJson) {
+      final parsed = VynThemePreset.tryParseJsonString(existing);
+      if (parsed?.id == preset.id) {
+        replaced = true;
+        continue;
+      }
+      custom.add(existing);
+    }
+    custom.add(validation.canonicalJson!);
+    final next = appearance.copyWith(
+      customThemeJson: custom,
+      selectedThemePresetId: select
+          ? preset.id
+          : appearance.selectedThemePresetId,
+    );
+    return _updateAppearance(
+      next,
+      notice:
+          '${replaced ? 'Updated' : 'Imported'} custom theme "${preset.name}" '
+          '(${preset.id}).',
+    );
+  }
+
+  /// Deletes a custom theme and falls back to `ytm-rs` if it was active.
+  Future<bool> deleteCustomTheme(String id) async {
+    final appearance = state.snapshot.appearance;
+    final custom = <String>[];
+    var removed = false;
+    for (final existing in appearance.customThemeJson) {
+      final parsed = VynThemePreset.tryParseJsonString(existing);
+      if (parsed?.id == id) {
+        removed = true;
+        continue;
+      }
+      custom.add(existing);
+    }
+    if (!removed) return false;
+    final next = appearance.copyWith(
+      customThemeJson: custom,
+      selectedThemePresetId:
+          appearance.selectedThemePresetId == id
+          ? AppearanceSettingsEntity.defaultThemePresetId
+          : appearance.selectedThemePresetId,
+    );
+    return _updateAppearance(
+      next,
+      notice: 'Deleted custom theme "$id".',
+    );
+  }
+
+  // ---- App Icon ------------------------------------------------------------
+
+  /// Switches the OS launcher icon through [SettingsEffects.applyAppIcon].
+  ///
+  /// Persists first, applies natively, and rolls the persisted selection back
+  /// to the previous icon if the platform host is unsupported or fails.
+  Future<bool> applyAppIcon(String rawId) async {
+    final option = AppIconCatalog.byId(rawId);
+    if (option == null) {
+      state = state.copyWith(
+        errorMessage: 'Unknown app icon "$rawId".',
+        clearNotice: true,
+      );
+      return false;
+    }
+    final previous = state.snapshot.selectedAppIconId;
+    final nextAlias = option.androidAlias;
+    if (previous == nextAlias) {
+      state = state.copyWith(
+        noticeMessage: '${option.displayName} is already the active app icon.',
+        clearError: true,
+      );
+      return true;
+    }
+    final saved = await _commit(
+      state.snapshot.copyWith(selectedAppIconId: nextAlias),
+    );
+    if (!saved) return false;
+
+    AppIconApplyStatus status;
+    try {
+      status = await _effects.applyAppIcon(option);
+    } catch (_) {
+      status = AppIconApplyStatus.failed;
+    }
+    if (status == AppIconApplyStatus.applied ||
+        status == AppIconApplyStatus.alreadyApplied) {
+      state = state.copyWith(
+        noticeMessage: 'Home Screen icon changed to ${option.displayName}.',
+        clearError: true,
+      );
+      return true;
+    }
+
+    // Native switch was unsupported/failed: restore the previous selection.
+    final restored = await _commit(
+      state.snapshot.copyWith(selectedAppIconId: previous),
+    );
+    state = state.copyWith(
+      errorMessage: !restored
+          ? 'Could not change the Home Screen icon, and the saved selection '
+                'could not be restored either. Try again.'
+          : status == AppIconApplyStatus.unsupported
+          ? 'Alternate app icons are not supported by this platform host. '
+                'Your previous icon was kept.'
+          : 'Could not change the Home Screen icon. Your previous icon was kept.',
+      clearNotice: true,
+    );
+    return false;
   }
 }

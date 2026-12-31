@@ -21,6 +21,7 @@ class VynThemePreferences {
     this.reduceMotion = false,
     this.animationSpeed = 1.0,
     this.appFontScale = 1.0,
+    this.customPresets = const [],
   });
 
   final String presetId;
@@ -32,6 +33,9 @@ class VynThemePreferences {
   final bool reduceMotion;
   final double animationSpeed;
   final double appFontScale;
+
+  /// User-imported custom theme presets preserved losslessly for selection.
+  final List<VynThemePreset> customPresets;
 
   VynThemePreferences copyWith({
     String? presetId,
@@ -46,6 +50,7 @@ class VynThemePreferences {
     bool? reduceMotion,
     double? animationSpeed,
     double? appFontScale,
+    List<VynThemePreset>? customPresets,
   }) {
     return VynThemePreferences(
       presetId: presetId ?? this.presetId,
@@ -63,6 +68,9 @@ class VynThemePreferences {
       reduceMotion: reduceMotion ?? this.reduceMotion,
       animationSpeed: animationSpeed ?? this.animationSpeed,
       appFontScale: appFontScale ?? this.appFontScale,
+      customPresets: customPresets != null
+          ? List<VynThemePreset>.unmodifiable(customPresets)
+          : this.customPresets,
     );
   }
 
@@ -78,7 +86,8 @@ class VynThemePreferences {
           other.highContrast == highContrast &&
           other.reduceMotion == reduceMotion &&
           other.animationSpeed == animationSpeed &&
-          other.appFontScale == appFontScale;
+          other.appFontScale == appFontScale &&
+          listEquals(other.customPresets, customPresets);
 
   @override
   int get hashCode => Object.hash(
@@ -91,6 +100,7 @@ class VynThemePreferences {
     reduceMotion,
     animationSpeed,
     appFontScale,
+    Object.hashAll(customPresets),
   );
 }
 
@@ -136,6 +146,43 @@ class VynThemePreferencesNotifier extends StateNotifier<VynThemePreferences> {
           )
         : 1.0,
   );
+
+  void setCustomPresets(List<VynThemePreset> presets) =>
+      state = state.copyWith(customPresets: presets);
+
+  /// Applies the full persisted Settings > Appearance snapshot atomically
+  /// while preserving any live artwork accent signal.
+  void applyAppearance({
+    required String presetId,
+    required Brightness? brightnessOverride,
+    required VynFontFamily? fontOverride,
+    required bool reducedTransparency,
+    required bool highContrast,
+    required bool reduceMotion,
+    required double animationSpeed,
+    required double appFontScale,
+    required List<VynThemePreset> customPresets,
+  }) {
+    state = VynThemePreferences(
+      presetId: presetId,
+      brightnessOverride: brightnessOverride,
+      fontOverride: fontOverride,
+      artworkAccent: state.artworkAccent,
+      reducedTransparency: reducedTransparency,
+      highContrast: highContrast,
+      reduceMotion: reduceMotion,
+      animationSpeed: animationSpeed.isFinite
+          ? animationSpeed.clamp(0.0, 2.0)
+          : 1.0,
+      appFontScale: appFontScale.isFinite
+          ? appFontScale.clamp(
+              VynTextScalePolicy.minAppPreferenceScale,
+              VynTextScalePolicy.maxAppPreferenceScale,
+            )
+          : 1.0,
+      customPresets: List<VynThemePreset>.unmodifiable(customPresets),
+    );
+  }
 }
 
 /// Async catalog of all 30 bundled presets loaded from `assets/themes/presets/`.
@@ -155,8 +202,14 @@ final themePreferencesProvider =
 final activeThemeProvider = Provider<VynThemeData>((ref) {
   final prefs = ref.watch(themePreferencesProvider);
   final presetsAsync = ref.watch(bundledPresetsProvider);
-  final presets = presetsAsync.valueOrNull ?? [VynThemePreset.fallbackDefault];
-  final preset = VynPresetRegistry.resolve(prefs.presetId, presets);
+  final bundled = presetsAsync.valueOrNull ?? [VynThemePreset.fallbackDefault];
+  final bundledIds = {for (final p in bundled) p.id};
+  final combined = <VynThemePreset>[
+    ...bundled,
+    for (final custom in prefs.customPresets)
+      if (!bundledIds.contains(custom.id)) custom,
+  ];
+  final preset = VynPresetRegistry.resolve(prefs.presetId, combined);
   return VynThemeData.resolve(
     preset: preset,
     brightness: prefs.brightnessOverride ?? Brightness.dark,

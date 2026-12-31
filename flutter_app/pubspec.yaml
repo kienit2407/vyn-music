@@ -25,6 +25,7 @@ flutter:
   uses-material-design: false
   assets:
     - assets/themes/presets/
+    - assets/app_icons/
     - assets/fonts/LICENSE-dmsans.txt
     - assets/fonts/LICENSE-figtree.txt
     - assets/fonts/LICENSE-googlesansflex.txt

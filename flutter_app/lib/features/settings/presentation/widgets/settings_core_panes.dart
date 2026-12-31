@@ -17,6 +17,7 @@ import '../../domain/entities/settings_tab.dart';
 import '../controllers/settings_controller.dart';
 import '../providers/settings_providers.dart';
 import 'settings_common_widgets.dart';
+import 'settings_customization_panes.dart';
 
 /// Detail pane for the Settings Hub. Switches cleanly on [SettingsTabKind] and
 /// renders one of the 19 legacy `SettingsTab` variants with honest, live-wired
@@ -91,9 +92,9 @@ class SettingsDetailPane extends ConsumerWidget {
       SettingsTabKind.mini || SettingsTabKind.discord => _DesktopNAPane(
         spec: spec,
       ),
-      SettingsTabKind.themes ||
-      SettingsTabKind.appearance ||
-      SettingsTabKind.appIcon ||
+      SettingsTabKind.themes => const ThemesSettingsPane(),
+      SettingsTabKind.appearance => const AppearanceSettingsPane(),
+      SettingsTabKind.appIcon => const AppIconSettingsPane(),
       SettingsTabKind.advanced ||
       SettingsTabKind.updates ||
       SettingsTabKind.about => _PreviewPane(spec: spec),
@@ -1561,8 +1562,8 @@ class _PreviewPane extends StatelessWidget {
         const SizedBox(height: 12),
         const SettingsInlineBanner(
           message:
-              'Full interactive controls for this pane ship in the next '
-              'Settings Hub commit. Everything here is already searchable.',
+              'This pane is searchable now; its interactive controls are '
+              'disabled in this build so no unsupported action is presented.',
           tone: SettingsBannerTone.info,
         ),
       ],

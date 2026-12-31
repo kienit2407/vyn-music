@@ -1,12 +1,19 @@
+import 'dart:async' show scheduleMicrotask;
+import 'dart:ui' show Brightness;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../design_system/design_system.dart';
 import '../../../library/presentation/providers/library_providers.dart';
 import '../../../player/domain/entities/advanced_player_entities.dart';
 import '../../../player/presentation/providers/advanced_player_providers.dart';
 import '../../data/repositories/local_settings_repository.dart';
+import '../../data/services/app_icon_platform_bridge.dart';
+import '../../domain/entities/settings_appearance.dart';
 import '../../domain/entities/settings_preferences.dart';
 import '../../domain/repositories/settings_repository.dart';
 import '../controllers/settings_controller.dart';
+import '../controllers/theme_library.dart';
 
 final settingsRepositoryProvider = Provider<SettingsRepository>(
   (ref) => LocalSettingsRepository(),
@@ -21,6 +28,21 @@ final settingsInitialSnapshotProvider = Provider<SettingsSnapshotEntity>(
 final accountOAuthEntitlementProvider = Provider<AccountAuthEntitlement>(
   (ref) => AccountAuthEntitlement.unconfigured,
 );
+
+/// Native launcher icon bridge (`vyn/app_icon` MethodChannel). Tests override
+/// this provider with a fake implementation.
+final appIconPlatformBridgeProvider = Provider<AppIconPlatformBridge>(
+  (ref) => const MethodChannelAppIconBridge(),
+);
+
+VynFontFamily? _vynFont(SettingsFontChoice? choice) => switch (choice) {
+  null => null,
+  SettingsFontChoice.inter => VynFontFamily.inter,
+  SettingsFontChoice.dmSans => VynFontFamily.dmSans,
+  SettingsFontChoice.figtree => VynFontFamily.figtree,
+  SettingsFontChoice.googleSansFlex => VynFontFamily.googleSansFlex,
+  SettingsFontChoice.instrumentSans => VynFontFamily.instrumentSans,
+};
 
 final settingsControllerProvider =
     StateNotifierProvider<SettingsController, SettingsUiState>((ref) {
@@ -45,11 +67,47 @@ final settingsControllerProvider =
         applyNowPlayingAppearance: (prefs) => ref
             .read(advancedPlaybackProvider.notifier)
             .setHideSecondaryMetadata(prefs.hideSecondaryMetadata),
+        applyAppearance: (appearance, customPresets) {
+          ref
+              .read(themePreferencesProvider.notifier)
+              .applyAppearance(
+                presetId: appearance.selectedThemePresetId,
+                brightnessOverride:
+                    appearance.brightnessMode == SettingsBrightnessMode.light
+                    ? Brightness.light
+                    : Brightness.dark,
+                fontOverride: _vynFont(appearance.fontOverride),
+                reducedTransparency: appearance.reducedTransparency,
+                highContrast: appearance.highContrast,
+                reduceMotion: appearance.reduceMotion,
+                animationSpeed: appearance.animationSpeed,
+                appFontScale: appearance.appFontScale,
+                customPresets: customPresets,
+              );
+        },
+        applyAppIcon: (option) =>
+            ref.read(appIconPlatformBridgeProvider).apply(option),
       );
-      return SettingsController(
+      final initialSnapshot = ref.watch(settingsInitialSnapshotProvider);
+      final controller = SettingsController(
         repository: ref.watch(settingsRepositoryProvider),
-        initialSnapshot: ref.watch(settingsInitialSnapshotProvider),
+        initialSnapshot: initialSnapshot,
         entitlement: ref.watch(accountOAuthEntitlementProvider),
         effects: effects,
       );
+      // Persisted appearance is the source of truth at first load: sync it
+      // into the live design-system theme once per controller build. Deferred
+      // to a microtask because Riverpod forbids mutating another provider
+      // during initialization.
+      scheduleMicrotask(() {
+        effects.applyAppearance(
+          initialSnapshot.appearance,
+          ThemeLibrary.customPresets(
+            initialSnapshot.appearance.customThemeJson,
+          ),
+        );
+      });
+      return controller;
     });
+
+

@@ -8,6 +8,8 @@
 ///   or sign-out.
 library;
 
+import 'settings_appearance.dart';
+
 /// Whether the current build has an authorized official OAuth configuration.
 enum AccountAuthEntitlement {
   /// No official OAuth client/entitlement configured in this build/test sandbox.
@@ -553,6 +555,7 @@ class SettingsSnapshotEntity {
     this.general = const GeneralSettingsEntity(),
     this.connections = ConnectionServiceEntity.defaultCatalog,
     this.nowPlayingAppearance = const NowPlayingAppearancePrefsEntity(),
+    this.appearance = const AppearanceSettingsEntity(),
     this.selectedAppIconId = '.Launcher_vyn',
     this.autoWeeklyBackupEnabled = false,
     this.dismissedUpdateVersion,
@@ -565,6 +568,7 @@ class SettingsSnapshotEntity {
   final GeneralSettingsEntity general;
   final List<ConnectionServiceEntity> connections;
   final NowPlayingAppearancePrefsEntity nowPlayingAppearance;
+  final AppearanceSettingsEntity appearance;
   final String selectedAppIconId;
 
   /// Opt-in weekly scheduled backup (strictly OFF by default per `MIGRATION_PLAN.md` §11.1).
@@ -579,6 +583,7 @@ class SettingsSnapshotEntity {
     GeneralSettingsEntity? general,
     List<ConnectionServiceEntity>? connections,
     NowPlayingAppearancePrefsEntity? nowPlayingAppearance,
+    AppearanceSettingsEntity? appearance,
     String? selectedAppIconId,
     bool? autoWeeklyBackupEnabled,
     String? dismissedUpdateVersion,
@@ -594,6 +599,7 @@ class SettingsSnapshotEntity {
           ? List<ConnectionServiceEntity>.unmodifiable(connections)
           : this.connections,
       nowPlayingAppearance: nowPlayingAppearance ?? this.nowPlayingAppearance,
+      appearance: appearance ?? this.appearance,
       selectedAppIconId: selectedAppIconId ?? this.selectedAppIconId,
       autoWeeklyBackupEnabled:
           autoWeeklyBackupEnabled ?? this.autoWeeklyBackupEnabled,
@@ -615,6 +621,7 @@ class SettingsSnapshotEntity {
           other.general == general &&
           _listEq(other.connections, connections) &&
           other.nowPlayingAppearance == nowPlayingAppearance &&
+          other.appearance == appearance &&
           other.selectedAppIconId == selectedAppIconId &&
           other.autoWeeklyBackupEnabled == autoWeeklyBackupEnabled &&
           other.dismissedUpdateVersion == dismissedUpdateVersion &&
@@ -628,6 +635,7 @@ class SettingsSnapshotEntity {
     general,
     Object.hashAll(connections),
     nowPlayingAppearance,
+    appearance,
     selectedAppIconId,
     autoWeeklyBackupEnabled,
     dismissedUpdateVersion,
