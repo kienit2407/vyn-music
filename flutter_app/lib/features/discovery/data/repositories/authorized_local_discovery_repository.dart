@@ -91,6 +91,7 @@ class AuthorizedLocalDiscoveryRepository implements DiscoveryRepository {
         year: 2025,
         accentArgb: 0xFFA78BFA,
         subtitle: 'Midnight Synth Sketchbook',
+        isExplicit: true,
       ),
       description:
           'Late-night modular sketches built for quiet rides and low-glare dark themes.',

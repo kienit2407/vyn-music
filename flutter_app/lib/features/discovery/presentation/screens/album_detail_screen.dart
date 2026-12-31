@@ -295,12 +295,57 @@ class _AlbumHeroHeader extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 16),
-        Text(
-          detail.summary.title,
-          key: const Key('album-detail-title'),
-          maxLines: 3,
-          overflow: TextOverflow.ellipsis,
-          style: theme.typography.pageTitle,
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(
+              detail.summary.title,
+              key: const Key('album-detail-title'),
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: theme.typography.pageTitle,
+            ),
+            if (detail.summary.isExplicit)
+              Semantics(
+                label: 'Explicit album',
+                child: DecoratedBox(
+                  key: Key('album-explicit-badge-${detail.summary.id}'),
+                  decoration: BoxDecoration(
+                    color: theme.colors.surfaceElevated,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                      color: theme.highContrast
+                          ? theme.colors.textPrimary
+                          : theme.colors.textSecondary,
+                      width: theme.highContrast ? 1.5 : 1.0,
+                    ),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    child: ExcludeSemantics(
+                      child: Text(
+                        'E · Explicit',
+                        maxLines: 1,
+                        softWrap: false,
+                        style: theme.typography.timestamp.copyWith(
+                          color: VynContrastUtils.ensureContrast(
+                            theme.colors.textPrimary,
+                            theme.colors.surfaceElevated,
+                            minRatio: theme.highContrast ? 7.0 : 4.5,
+                          ),
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
         ),
         const SizedBox(height: 6),
         VynPressable(

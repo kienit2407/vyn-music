@@ -5,6 +5,7 @@ import '../../../../core/errors/app_failure.dart';
 import '../../../discovery/domain/entities/discovery_entities.dart';
 import '../../../discovery/domain/repositories/discovery_repository.dart';
 import '../../../discovery/presentation/providers/discovery_providers.dart';
+import '../../../player/domain/entities/playback_state.dart';
 
 enum SearchPhase { idle, searching, results, empty, error }
 
@@ -22,6 +23,7 @@ class SearchUiState {
     this.history = const ['Midnight Vinyl', 'Phố Cổ Hà Nội'],
     this.pendingDeleteHistoryItem,
     this.confirmClearAllHistory = false,
+    this.personalizedResults = true,
     this.failure,
   });
 
@@ -36,6 +38,9 @@ class SearchUiState {
   final List<String> history;
   final String? pendingDeleteHistoryItem;
   final bool confirmClearAllHistory;
+
+  /// Upstream `#1609`: toggles personalized search bias vs pure exact-title order.
+  final bool personalizedResults;
   final AppFailure? failure;
 
   SearchUiState copyWith({
@@ -53,6 +58,7 @@ class SearchUiState {
     String? pendingDeleteHistoryItem,
     bool clearPendingDelete = false,
     bool? confirmClearAllHistory,
+    bool? personalizedResults,
     AppFailure? failure,
     bool clearFailure = false,
   }) {
@@ -73,6 +79,7 @@ class SearchUiState {
           : (pendingDeleteHistoryItem ?? this.pendingDeleteHistoryItem),
       confirmClearAllHistory:
           confirmClearAllHistory ?? this.confirmClearAllHistory,
+      personalizedResults: personalizedResults ?? this.personalizedResults,
       failure: clearFailure ? null : (failure ?? this.failure),
     );
   }
@@ -92,6 +99,7 @@ class SearchUiState {
           listEquals(other.history, history) &&
           other.pendingDeleteHistoryItem == pendingDeleteHistoryItem &&
           other.confirmClearAllHistory == confirmClearAllHistory &&
+          other.personalizedResults == personalizedResults &&
           other.failure == failure;
 
   @override
@@ -107,6 +115,7 @@ class SearchUiState {
     Object.hashAll(history),
     pendingDeleteHistoryItem,
     confirmClearAllHistory,
+    personalizedResults,
     failure,
   );
 }
@@ -232,6 +241,25 @@ class SearchController extends StateNotifier<SearchUiState> {
     await _runSearch(query: activeQuery, scope: state.scope);
   }
 
+  /// Upstream `#1609`: toggles personalized search results and re-ranks active results.
+  Future<void> togglePersonalizedResults() async {
+    if (!mounted) return;
+    final next = !state.personalizedResults;
+    state = state.copyWith(personalizedResults: next);
+    final activeQuery = state.submittedQuery.isNotEmpty
+        ? state.submittedQuery
+        : state.query.trim();
+    if (activeQuery.isNotEmpty && state.result != null) {
+      state = state.copyWith(
+        result: _applyRankingAndGuards(
+          state.result!,
+          query: activeQuery,
+          personalized: next,
+        ),
+      );
+    }
+  }
+
   void dismissSuggestions() {
     if (!mounted || !state.showSuggestions) return;
     state = state.copyWith(showSuggestions: false);
@@ -313,8 +341,13 @@ class SearchController extends StateNotifier<SearchUiState> {
     }
 
     try {
-      final result = await _repo.search(query: query, scope: scope);
+      final rawResult = await _repo.search(query: query, scope: scope);
       if (!mounted || reqId != _searchRequestId) return;
+      final result = _applyRankingAndGuards(
+        rawResult,
+        query: query,
+        personalized: state.personalizedResults,
+      );
       final inputMatchesQuery = state.query.trim() == query;
       final detected = inputMatchesQuery
           ? (result.detectedLink ?? VynSearchLinkParser.parse(query))
@@ -339,6 +372,62 @@ class SearchController extends StateNotifier<SearchUiState> {
         failure: const UnknownCoreFailure('Unable to complete search'),
       );
     }
+  }
+
+  /// Applies upstream `#1609` exact-title ranking and `#1585` absurd-duration guard.
+  static SearchResultEntity _applyRankingAndGuards(
+    SearchResultEntity raw, {
+    required String query,
+    required bool personalized,
+  }) {
+    TrackEntity sanitizeTrack(TrackEntity t) {
+      final safeDur = VynMetadataGuard.parseSafeDurationSecs(t.durationSeconds);
+      if (safeDur == t.durationSeconds) return t;
+      return TrackEntity(
+        id: t.id,
+        title: t.title,
+        artists: t.artists,
+        albumName: t.albumName,
+        durationSeconds: safeDur,
+        explicit: t.explicit,
+      );
+    }
+
+    int compareTitles(String a, String b) {
+      final rankA = VynMetadataGuard.searchTitleMatchRank(query, a);
+      final rankB = VynMetadataGuard.searchTitleMatchRank(query, b);
+      if (rankA != rankB) return rankB.compareTo(rankA);
+      if (!personalized) {
+        return a.toLowerCase().compareTo(b.toLowerCase());
+      }
+      return 0;
+    }
+
+    final songs = raw.songs.map(sanitizeTrack).toList()
+      ..sort((a, b) => compareTitles(a.title, b.title));
+    final albums = List<AlbumSummaryEntity>.from(raw.albums)
+      ..sort((a, b) => compareTitles(a.title, b.title));
+    final artists = List<ArtistSummaryEntity>.from(raw.artists)
+      ..sort((a, b) => compareTitles(a.name, b.name));
+    final playlists = List<PlaylistSummaryEntity>.from(raw.playlists)
+      ..sort((a, b) => compareTitles(a.title, b.title));
+
+    final topResult = switch (raw.topResult) {
+      TopTrackResultEntity(:final track, :final accentArgb) =>
+        TopTrackResultEntity(sanitizeTrack(track), accentArgb: accentArgb),
+      final other => other,
+    };
+
+    return SearchResultEntity(
+      query: raw.query,
+      scope: raw.scope,
+      topResult: topResult,
+      detectedLink: raw.detectedLink,
+      songs: List<TrackEntity>.unmodifiable(songs),
+      albums: List<AlbumSummaryEntity>.unmodifiable(albums),
+      artists: List<ArtistSummaryEntity>.unmodifiable(artists),
+      playlists: List<PlaylistSummaryEntity>.unmodifiable(playlists),
+    );
   }
 }
 

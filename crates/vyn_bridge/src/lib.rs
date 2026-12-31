@@ -8,6 +8,7 @@
 pub mod api;
 pub mod dto;
 pub mod error;
+pub mod lyrics_snapshot;
 #[cfg(feature = "frb")]
 pub mod frb_api;
 #[cfg(feature = "frb")]
@@ -18,4 +19,5 @@ pub mod runtime;
 
 pub use dto::*;
 pub use error::{BridgeError, BridgeErrorCode};
+pub use lyrics_snapshot::NowPlayingLyricsSnapshotDto;
 pub use runtime::{BridgeEventStream, BridgeSession, CountingPcmSink, SafeDirectoryWavResolver};

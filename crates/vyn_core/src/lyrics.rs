@@ -196,6 +196,62 @@ impl LyricsSet {
     pub fn get(&self, provider: LyricsProvider) -> Option<&LyricsSource> {
         self.sources.iter().find(|s| s.provider == provider)
     }
+
+    /// Upstream `#1582`: chooses the best usable source according to `prefs`,
+    /// applying `qq_music_accent_penalty` so ASCII-only QQ Music lyric copies
+    /// that lost diacritics are demoted behind properly accented sources.
+    pub fn select<'a>(&'a self, track_id: &str, prefs: &LyricsPreferences) -> Option<&'a LyricsSource> {
+        if let Some(&pin) = prefs.pins.get(track_id)
+            && let Some(src) = self.get(pin).filter(|s| s.usable())
+        {
+            return Some(src);
+        }
+        for local in [LyricsProvider::LocalSynced, LyricsProvider::LocalPlain] {
+            if let Some(src) = self.get(local).filter(|s| s.usable()) {
+                return Some(src);
+            }
+        }
+        let mut best_penalized: Option<&'a LyricsSource> = None;
+        for &(provider, enabled) in &prefs.order {
+            if !enabled {
+                continue;
+            }
+            if let Some(src) = self.get(provider).filter(|s| s.usable()) {
+                let sample_text: String = src
+                    .lines
+                    .iter()
+                    .take(16)
+                    .map(|l| l.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                let penalty = qq_music_accent_penalty(provider.key(), &sample_text);
+                if penalty == 0 {
+                    return Some(src);
+                }
+                if best_penalized.is_none() {
+                    best_penalized = Some(src);
+                }
+            }
+        }
+        if let Some(fallback) = best_penalized {
+            return Some(fallback);
+        }
+        self.get(LyricsProvider::MusixmatchSaved)
+            .filter(|s| s.usable())
+    }
+
+    /// Upstream `#1531` + `#1582`: selects the best lyrics source and strips
+    /// romanization lines when `should_romanize(...)` returns `false` for the
+    /// track's language.
+    pub fn select_resolved(&self, track_id: &str, prefs: &LyricsPreferences) -> Option<LyricsSource> {
+        let mut chosen = self.select(track_id, prefs)?.clone();
+        if !should_romanize(chosen.language.as_deref(), &prefs.no_romanize_languages) {
+            for line in &mut chosen.lines {
+                line.romanization = None;
+            }
+        }
+        Some(chosen)
+    }
 }
 
 /// Active karaoke cursor computed at an effective timestamp (O(log n), allocation-free).
@@ -316,6 +372,9 @@ pub struct LyricsPreferences {
     pub order: Vec<(LyricsProvider, bool)>,
     pub target_language: String,
     pub skip_translation_languages: Vec<String>,
+    /// Upstream `#1531`: normalized languages whose original script should not be romanized.
+    #[serde(default)]
+    pub no_romanize_languages: Vec<String>,
     /// Positive offset shows lyrics later (subtracted from playback clock).
     pub global_offset_ms: i64,
     pub word_trim_ms: i64,
@@ -335,6 +394,7 @@ impl Default for LyricsPreferences {
                 .collect(),
             target_language: "en".into(),
             skip_translation_languages: Vec::new(),
+            no_romanize_languages: Vec::new(),
             global_offset_ms: 0,
             word_trim_ms: 0,
             line_trim_ms: 0,
@@ -464,26 +524,10 @@ impl LyricsPreferences {
     /// Choose the best usable lyrics source for `track_id`:
     /// 1) Explicit pin (if present and usable)
     /// 2) User-imported local lyrics (`LocalSynced` then `LocalPlain`, if usable)
-    /// 3) First enabled usable source in `self.order`
+    /// 3) First enabled usable source in `self.order` (demoting ASCII-only QQ Music copies per `#1582`)
     /// 4) Saved Musixmatch fallback (only if usable and no enabled source matched)
     pub fn choose<'a>(&self, track_id: &str, set: &'a LyricsSet) -> Option<&'a LyricsSource> {
-        if let Some(&pin) = self.pins.get(track_id)
-            && let Some(src) = set.get(pin).filter(|s| s.usable())
-        {
-            return Some(src);
-        }
-        for local in [LyricsProvider::LocalSynced, LyricsProvider::LocalPlain] {
-            if let Some(src) = set.get(local).filter(|s| s.usable()) {
-                return Some(src);
-            }
-        }
-        for &(provider, enabled) in &self.order {
-            if enabled && let Some(src) = set.get(provider).filter(|s| s.usable()) {
-                return Some(src);
-            }
-        }
-        set.get(LyricsProvider::MusixmatchSaved)
-            .filter(|s| s.usable())
+        set.select(track_id, self)
     }
 
     /// Whether translation should be skipped for lyrics in `source_language`:
@@ -662,13 +706,85 @@ pub fn parse_plain(raw: &str, language: Option<&str>) -> Result<LyricsSource, Ly
     })
 }
 
+/// Parses `[mm:ss]`, `[mm:ss.xx]`, `[mm:ss:ff]`, and upstream `#1584`
+/// hour-precision timestamps `[HH:MM:SS.xx]` / `[H:MM:SS.xxx]`.
 fn parse_timestamp_ms(tag: &str) -> Option<u64> {
-    let (min_str, sec_part) = tag.trim().split_once(':')?;
+    let trimmed = tag.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+
+    // When a decimal separator (`.` or `,`) is present, parse `H:MM:SS.frac` or `MM:SS.frac`.
+    if let Some((time_part, frac_str)) = trimmed.split_once(['.', ',']) {
+        if frac_str.is_empty()
+            || frac_str.len() > 3
+            || !frac_str.bytes().all(|b| b.is_ascii_digit())
+        {
+            return None;
+        }
+        let raw_f: u64 = frac_str.parse().ok()?;
+        let frac_ms = match frac_str.len() {
+            1 => raw_f * 100,
+            2 => raw_f * 10,
+            3 => raw_f,
+            _ => return None,
+        };
+        let parts: Vec<&str> = time_part.split(':').collect();
+        return match parts.as_slice() {
+            [min_str, sec_str] => {
+                if min_str.is_empty()
+                    || !min_str.bytes().all(|b| b.is_ascii_digit())
+                    || sec_str.is_empty()
+                    || sec_str.len() > 2
+                    || !sec_str.bytes().all(|b| b.is_ascii_digit())
+                {
+                    return None;
+                }
+                let mins: u64 = min_str.parse().ok()?;
+                let secs: u64 = sec_str.parse().ok()?;
+                if secs >= 60 {
+                    return None;
+                }
+                mins.checked_mul(60_000)?
+                    .checked_add(secs * 1000)?
+                    .checked_add(frac_ms)
+            }
+            [hour_str, min_str, sec_str] => {
+                if hour_str.is_empty()
+                    || hour_str.len() > 3
+                    || !hour_str.bytes().all(|b| b.is_ascii_digit())
+                    || min_str.is_empty()
+                    || min_str.len() > 2
+                    || !min_str.bytes().all(|b| b.is_ascii_digit())
+                    || sec_str.is_empty()
+                    || sec_str.len() > 2
+                    || !sec_str.bytes().all(|b| b.is_ascii_digit())
+                {
+                    return None;
+                }
+                let hours: u64 = hour_str.parse().ok()?;
+                let mins: u64 = min_str.parse().ok()?;
+                let secs: u64 = sec_str.parse().ok()?;
+                if mins >= 60 || secs >= 60 {
+                    return None;
+                }
+                hours
+                    .checked_mul(3_600_000)?
+                    .checked_add(mins * 60_000)?
+                    .checked_add(secs * 1000)?
+                    .checked_add(frac_ms)
+            }
+            _ => None,
+        };
+    }
+
+    // Legacy `mm:ss` or `mm:ss:ff` (colon-separated centiseconds).
+    let (min_str, sec_part) = trimmed.split_once(':')?;
     if min_str.is_empty() || !min_str.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
     let mins: u64 = min_str.parse().ok()?;
-    let (sec_str, frac_ms) = match sec_part.split_once(['.', ':']) {
+    let (sec_str, frac_ms) = match sec_part.split_once(':') {
         Some((s, f)) => {
             if f.is_empty() || f.len() > 3 || !f.bytes().all(|b| b.is_ascii_digit()) {
                 return None;
@@ -834,6 +950,73 @@ pub fn qq_music_accent_penalty(provider_key: &str, text: &str) -> i32 {
     if has_non_ascii { 0 } else { -1 }
 }
 
+/// Returns `true` when `ch` is a Unicode combining/extending mark that must stay
+/// attached to its preceding base character (Vietnamese combining diacritics,
+/// Telugu/Indic vowel signs & virama, variation selectors, and ZWJ).
+#[inline]
+fn is_extending_cluster_char(ch: char) -> bool {
+    let cp = ch as u32;
+    matches!(
+        cp,
+        0x0300..=0x036F   // Combining Diacritical Marks (Vietnamese NFD, Latin)
+        | 0x1AB0..=0x1AFF // Combining Diacritical Marks Extended
+        | 0x1DC0..=0x1DFF // Combining Diacritical Marks Supplement
+        | 0x20D0..=0x20FF // Combining Diacritical Marks for Symbols
+        | 0xFE20..=0xFE2F // Combining Half Marks
+        | 0xFE00..=0xFE0F // Variation Selectors
+        | 0x200C..=0x200D // ZWNJ / ZWJ
+        | 0x0900..=0x0903 | 0x093A..=0x094F | 0x0951..=0x0957 | 0x0962..=0x0963 // Devanagari marks
+        | 0x0C00..=0x0C04 | 0x0C3E..=0x0C56 | 0x0C62..=0x0C63 // Telugu vowel signs & virama
+    )
+}
+
+/// Upstream `#1624`: splits `text` into grapheme clusters so combining marks
+/// (Vietnamese NFD accents, Telugu matras/virama conjuncts, ZWJ sequences) are
+/// never torn apart during karaoke sweep or line wrapping.
+pub fn split_grapheme_clusters(text: &str) -> Vec<&str> {
+    if text.is_empty() {
+        return Vec::new();
+    }
+    let mut clusters = Vec::new();
+    let mut start = 0usize;
+    let mut prev_was_joiner = false;
+
+    for (idx, ch) in text.char_indices() {
+        if idx == 0 {
+            prev_was_joiner = ch == '\u{200D}' || ch == '\u{0C4D}' || ch == '\u{094D}';
+            continue;
+        }
+        let extends = is_extending_cluster_char(ch) || prev_was_joiner;
+        if !extends {
+            clusters.push(&text[start..idx]);
+            start = idx;
+        }
+        prev_was_joiner = ch == '\u{200D}' || ch == '\u{0C4D}' || ch == '\u{094D}';
+    }
+    clusters.push(&text[start..]);
+    clusters
+}
+
+/// Splits `text` at a grapheme-cluster boundary corresponding to `progress` in `[0.0, 1.0]`
+/// (`#1624`), guaranteeing valid UTF-8 and intact diacritics/Indic ligatures.
+pub fn highlight_prefix_by_progress(text: &str, progress: f32) -> (&str, &str) {
+    if text.is_empty() {
+        return ("", "");
+    }
+    let clamped = progress.clamp(0.0, 1.0);
+    if clamped <= 0.0 {
+        return ("", text);
+    }
+    if clamped >= 1.0 {
+        return (text, "");
+    }
+    let clusters = split_grapheme_clusters(text);
+    let take_count = ((clusters.len() as f32) * clamped).round() as usize;
+    let take_count = take_count.min(clusters.len());
+    let byte_offset: usize = clusters[..take_count].iter().map(|c| c.len()).sum();
+    text.split_at(byte_offset)
+}
+
 #[cfg(test)]
 mod upstream_lyrics_delta_tests {
     use super::*;
@@ -849,5 +1032,72 @@ mod upstream_lyrics_delta_tests {
         assert_eq!(qq_music_accent_penalty("qqmusic", "Mua dem pho co Ha Noi"), -1);
         assert_eq!(qq_music_accent_penalty("qqmusic", "Mưa đêm phố cổ Hà Nội"), 0);
         assert_eq!(qq_music_accent_penalty("lrclib", "Plain ASCII English"), 0);
+    }
+
+    #[test]
+    fn parses_hour_lrc_timestamps_and_preserves_word_timed_lines_1584() {
+        let raw = "[1:02:03.45]<1:02:03.45>Hour <1:02:04.500>mark <01:02:05.75>lyric\n\
+                   [01:02:07.00]Next hour line\n";
+        let parsed = parse_lrc(raw).expect("hour timestamp LRC should parse");
+        assert_eq!(parsed.sync, SyncKind::Word);
+        assert_eq!(parsed.lines.len(), 2);
+        assert_eq!(parsed.lines[0].start_ms, 3_723_450);
+        assert_eq!(parsed.lines[0].text, "Hour mark lyric");
+        assert_eq!(parsed.lines[0].words.len(), 3);
+        assert_eq!(parsed.lines[0].words[0].start_ms, 3_723_450);
+        assert_eq!(parsed.lines[0].words[1].start_ms, 3_724_500);
+        assert_eq!(parsed.lines[0].words[2].start_ms, 3_725_750);
+        assert_eq!(parsed.lines[1].start_ms, 3_727_000);
+    }
+
+    #[test]
+    fn preserves_vietnamese_and_telugu_grapheme_clusters_1624() {
+        // NFD Vietnamese "ế" = 'e' + U+0302 + U+0301
+        let vi_nfd = "Ti\u{0065}\u{0302}\u{0301}ng";
+        let clusters = split_grapheme_clusters(vi_nfd);
+        assert_eq!(clusters, vec!["T", "i", "e\u{0302}\u{0301}", "n", "g"]);
+        let (left, right) = highlight_prefix_by_progress(vi_nfd, 0.6);
+        assert_eq!(left, "Tie\u{0302}\u{0301}");
+        assert_eq!(right, "ng");
+
+        // Telugu conjunct "తెలుగు" (te-lu-gu with vowel signs)
+        let telugu = "తెలుగు";
+        let t_clusters = split_grapheme_clusters(telugu);
+        assert_eq!(t_clusters, vec!["తె", "లు", "గు"]);
+    }
+
+    #[test]
+    fn lyrics_set_select_resolved_respects_no_romanize_1531() {
+        let mut prefs = LyricsPreferences::default();
+        prefs.no_romanize_languages = vec!["vi-VN".to_owned()];
+
+        let set = LyricsSet {
+            sources: vec![LyricsSource {
+                provider: LyricsProvider::LrclibSynced,
+                sync: SyncKind::Line,
+                language: Some("vi".to_owned()),
+                lines: vec![LyricsLine {
+                    start_ms: 1_000,
+                    end_ms: Some(4_000),
+                    text: "Mưa đêm phố cổ".to_owned(),
+                    words: vec![],
+                    romanization: Some("Mua dem pho co".to_owned()),
+                    translations: BTreeMap::new(),
+                    instrumental: false,
+                }],
+            }],
+        };
+
+        let resolved = set.select_resolved("t1", &prefs).expect("resolved lyrics");
+        assert_eq!(resolved.lines[0].romanization, None);
+
+        // Switching language to Korean keeps romanization.
+        let mut ko_set = set.clone();
+        ko_set.sources[0].language = Some("ko-KR".to_owned());
+        let ko_resolved = ko_set.select_resolved("t1", &prefs).expect("ko resolved");
+        assert_eq!(
+            ko_resolved.lines[0].romanization.as_deref(),
+            Some("Mua dem pho co")
+        );
     }
 }

@@ -47,9 +47,63 @@ impl<S: PartialEq> RadioNotice<S> {
     }
 }
 
+/// Upstream `#1518`: continuous one-by-one related-track autoplay policy.
+/// Instead of flooding the queue with a full radio batch, fetches and appends
+/// one eligible related track whenever the listener reaches the tail of the queue.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ContinuousAutoplayPolicy {
+    pub enabled: bool,
+}
+
+impl Default for ContinuousAutoplayPolicy {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
+}
+
+impl ContinuousAutoplayPolicy {
+    /// Returns `true` when playback is on the final track with `Repeat::Off`
+    /// and a single next related track should be queued.
+    pub fn should_fetch_next(
+        self,
+        current_index: Option<usize>,
+        queue_len: usize,
+        repeat_off: bool,
+    ) -> bool {
+        if !self.enabled || !repeat_off || queue_len == 0 {
+            return false;
+        }
+        let Some(idx) = current_index else {
+            return false;
+        };
+        idx + 1 >= queue_len
+    }
+
+    /// Selects the first eligible related track that is not the current seed,
+    /// not already present in the queue, and not in the recently played set.
+    pub fn pick_next_related<'a>(
+        self,
+        seed_id: &str,
+        candidates: &'a [crate::model::Track],
+        already_queued_ids: &std::collections::HashSet<String>,
+        recently_played_ids: &std::collections::HashSet<String>,
+    ) -> Option<&'a crate::model::Track> {
+        if !self.enabled {
+            return None;
+        }
+        candidates.iter().find(|track| {
+            track.id != seed_id
+                && !already_queued_ids.contains(&track.id)
+                && !recently_played_ids.contains(&track.id)
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::Track;
+    use std::collections::HashSet;
 
     #[test]
     fn same_current_radio_only_replaces_unchanged_queue_on_eligible_result() {
@@ -82,5 +136,32 @@ mod tests {
             non_deferred.decision(|| unreachable!(), false),
             RadioQueueDecision::Append
         );
+    }
+
+    #[test]
+    fn continuous_autoplay_picks_one_related_track_at_tail_1518() {
+        let policy = ContinuousAutoplayPolicy { enabled: true };
+        assert!(!policy.should_fetch_next(Some(0), 3, true));
+        assert!(!policy.should_fetch_next(Some(2), 3, false));
+        assert!(policy.should_fetch_next(Some(2), 3, true));
+
+        let make_track = |id: &str, title: &str| Track {
+            id: id.to_owned(),
+            title: title.to_owned(),
+            ..Track::default()
+        };
+        let candidates = vec![
+            make_track("seed", "Seed"),
+            make_track("queued", "Already Queued"),
+            make_track("recent", "Recently Played"),
+            make_track("fresh_1", "Fresh Related 1"),
+            make_track("fresh_2", "Fresh Related 2"),
+        ];
+        let queued = HashSet::from(["queued".to_owned()]);
+        let recent = HashSet::from(["recent".to_owned()]);
+        let picked = policy
+            .pick_next_related("seed", &candidates, &queued, &recent)
+            .expect("should pick first fresh related track");
+        assert_eq!(picked.id, "fresh_1");
     }
 }

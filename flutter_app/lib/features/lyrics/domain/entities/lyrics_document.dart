@@ -399,8 +399,82 @@ abstract final class LrcParser {
     );
   }
 
+  /// Parses `[mm:ss]`, `[mm:ss.xx]`, `[mm:ss:ff]`, and upstream `#1584`
+  /// hour-precision timestamps `[HH:MM:SS.xx]` / `[H:MM:SS.xxx]`.
   static int? _parseTimestampMs(String tag) {
     final trimmed = tag.trim();
+    if (trimmed.isEmpty) return null;
+
+    var decIdx = -1;
+    for (var i = 0; i < trimmed.length; i++) {
+      final ch = trimmed.codeUnitAt(i);
+      if (ch == 0x2E || ch == 0x2C) {
+        // '.' or ','
+        decIdx = i;
+        break;
+      }
+    }
+
+    if (decIdx >= 0) {
+      final timePart = trimmed.substring(0, decIdx);
+      final fracStr = trimmed.substring(decIdx + 1);
+      if (fracStr.isEmpty || fracStr.length > 3 || !_isAsciiDigits(fracStr)) {
+        return null;
+      }
+      final rawF = int.tryParse(fracStr);
+      if (rawF == null) return null;
+      final fracMs = switch (fracStr.length) {
+        1 => rawF * 100,
+        2 => rawF * 10,
+        3 => rawF,
+        _ => 0,
+      };
+      final parts = timePart.split(':');
+      if (parts.length == 2) {
+        final minStr = parts[0];
+        final secStr = parts[1];
+        if (!_isAsciiDigits(minStr) ||
+            secStr.isEmpty ||
+            secStr.length > 2 ||
+            !_isAsciiDigits(secStr)) {
+          return null;
+        }
+        final mins = int.tryParse(minStr);
+        final secs = int.tryParse(secStr);
+        if (mins == null || secs == null || secs >= 60) return null;
+        return mins * 60000 + secs * 1000 + fracMs;
+      }
+      if (parts.length == 3) {
+        final hourStr = parts[0];
+        final minStr = parts[1];
+        final secStr = parts[2];
+        if (hourStr.isEmpty ||
+            hourStr.length > 3 ||
+            !_isAsciiDigits(hourStr) ||
+            minStr.isEmpty ||
+            minStr.length > 2 ||
+            !_isAsciiDigits(minStr) ||
+            secStr.isEmpty ||
+            secStr.length > 2 ||
+            !_isAsciiDigits(secStr)) {
+          return null;
+        }
+        final hours = int.tryParse(hourStr);
+        final mins = int.tryParse(minStr);
+        final secs = int.tryParse(secStr);
+        if (hours == null ||
+            mins == null ||
+            secs == null ||
+            mins >= 60 ||
+            secs >= 60) {
+          return null;
+        }
+        return hours * 3600000 + mins * 60000 + secs * 1000 + fracMs;
+      }
+      return null;
+    }
+
+    // Legacy `mm:ss` or `mm:ss:ff` (colon-separated centiseconds).
     final colon = trimmed.indexOf(':');
     if (colon <= 0) return null;
     final minStr = trimmed.substring(0, colon);
@@ -409,21 +483,12 @@ abstract final class LrcParser {
     final mins = int.tryParse(minStr);
     if (mins == null) return null;
 
-    var sepIdx = -1;
-    for (var i = 0; i < secPart.length; i++) {
-      final ch = secPart.codeUnitAt(i);
-      if (ch == 0x2E || ch == 0x2C || ch == 0x3A) {
-        // '.', ',', ':'
-        sepIdx = i;
-        break;
-      }
-    }
-
+    final secondColon = secPart.indexOf(':');
     final String secStr;
     var fracMs = 0;
-    if (sepIdx >= 0) {
-      secStr = secPart.substring(0, sepIdx);
-      final fracStr = secPart.substring(sepIdx + 1);
+    if (secondColon >= 0) {
+      secStr = secPart.substring(0, secondColon);
+      final fracStr = secPart.substring(secondColon + 1);
       if (fracStr.isEmpty || fracStr.length > 3 || !_isAsciiDigits(fracStr)) {
         return null;
       }
@@ -603,4 +668,72 @@ bool _listEquals<T>(List<T> a, List<T> b) {
     if (a[i] != b[i]) return false;
   }
   return true;
+}
+
+/// Upstream `#1624`: grapheme-cluster-safe splitting for karaoke highlight and
+/// line wrapping so Vietnamese NFD combining marks, Telugu/Indic matras &
+/// virama conjuncts, variation selectors, and ZWJ sequences are never broken.
+abstract final class VynGraphemeUtils {
+  static bool _isExtendingCodePoint(int cp) {
+    return (cp >= 0x0300 && cp <= 0x036F) || // Combining Diacritical Marks
+        (cp >= 0x1AB0 && cp <= 0x1AFF) ||
+        (cp >= 0x1DC0 && cp <= 0x1DFF) ||
+        (cp >= 0x20D0 && cp <= 0x20FF) ||
+        (cp >= 0xFE20 && cp <= 0xFE2F) ||
+        (cp >= 0xFE00 && cp <= 0xFE0F) || // Variation Selectors
+        cp == 0x200C ||
+        cp == 0x200D || // ZWNJ / ZWJ
+        (cp >= 0x0900 && cp <= 0x0903) ||
+        (cp >= 0x093A && cp <= 0x094F) ||
+        (cp >= 0x0951 && cp <= 0x0957) ||
+        (cp >= 0x0962 && cp <= 0x0963) ||
+        (cp >= 0x0C00 && cp <= 0x0C04) || // Telugu signs
+        (cp >= 0x0C3E && cp <= 0x0C56) || // Telugu vowel signs & virama
+        (cp >= 0x0C62 && cp <= 0x0C63);
+  }
+
+  static List<String> splitClusters(String text) {
+    if (text.isEmpty) return const [];
+    final clusters = <String>[];
+    final current = StringBuffer();
+    var prevWasJoiner = false;
+
+    for (final rune in text.runes) {
+      if (current.isEmpty) {
+        current.writeCharCode(rune);
+        prevWasJoiner = rune == 0x200D || rune == 0x0C4D || rune == 0x094D;
+        continue;
+      }
+      final extendsPrev = _isExtendingCodePoint(rune) || prevWasJoiner;
+      if (!extendsPrev) {
+        clusters.add(current.toString());
+        current.clear();
+      }
+      current.writeCharCode(rune);
+      prevWasJoiner = rune == 0x200D || rune == 0x0C4D || rune == 0x094D;
+    }
+    if (current.isNotEmpty) {
+      clusters.add(current.toString());
+    }
+    return List<String>.unmodifiable(clusters);
+  }
+
+  static ({String highlighted, String remaining}) highlightPrefixByProgress(
+    String text,
+    double progress,
+  ) {
+    if (text.isEmpty) return (highlighted: '', remaining: '');
+    final clamped = progress.clamp(0.0, 1.0);
+    if (clamped <= 0.0) return (highlighted: '', remaining: text);
+    if (clamped >= 1.0) return (highlighted: text, remaining: '');
+    final clusters = splitClusters(text);
+    final takeCount = (clusters.length * clamped).round().clamp(
+      0,
+      clusters.length,
+    );
+    return (
+      highlighted: clusters.take(takeCount).join(),
+      remaining: clusters.skip(takeCount).join(),
+    );
+  }
 }

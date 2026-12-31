@@ -653,3 +653,8 @@ pub fn sponsorblock_lookup_url(video_id: String) -> String {
 pub fn parse_media_link(raw_url: String) -> Option<vyn_core::link_resolver::ParsedMediaLink> {
     vyn_core::link_resolver::parse_media_link(&raw_url)
 }
+
+/// Upstream `#1500`: Remote/bridge now-playing lyrics snapshot endpoints.
+pub use crate::lyrics_snapshot::{
+    NowPlayingLyricsSnapshotDto, get_now_playing_lyrics_snapshot, set_now_playing_lyrics_source,
+};

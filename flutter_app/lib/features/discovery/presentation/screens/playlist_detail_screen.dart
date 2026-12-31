@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/providers/core_providers.dart';
 import '../../../../design_system/design_system.dart';
+import '../../../downloads/presentation/providers/downloads_providers.dart';
 import '../../../player/domain/entities/playback_state.dart';
 import '../../../player/presentation/controllers/playback_actions_controller.dart';
 import '../../domain/entities/discovery_entities.dart';
@@ -417,6 +418,91 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
                   ),
                 ),
               ),
+            ),
+            Consumer(
+              builder: (context, innerRef, _) {
+                final isKeptOffline = innerRef.watch(
+                  downloadsControllerProvider.select(
+                    (s) => s.keptPlaylistIds.contains(summary.id),
+                  ),
+                );
+                return VynPressable(
+                  key: const Key('playlist-keep-offline-btn'),
+                  selected: isKeptOffline,
+                  semanticLabel: isKeptOffline
+                      ? 'Stop keeping ${summary.title} offline'
+                      : 'Keep ${summary.title} downloaded offline',
+                  borderRadius: 999.0,
+                  onPressed: () {
+                    final dlCtrl = innerRef.read(
+                      downloadsControllerProvider.notifier,
+                    );
+                    dlCtrl.toggleKeepPlaylistOffline(summary.id);
+                    if (!isKeptOffline && visible.isNotEmpty) {
+                      unawaited(
+                        dlCtrl.syncKeptPlaylistTracks(
+                          summary.id,
+                          visible.map((e) => e.track).toList(growable: false),
+                        ),
+                      );
+                    }
+                  },
+                  child: ExcludeSemantics(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: isKeptOffline
+                            ? theme.colors.surfaceElevated
+                            : theme.colors.surface,
+                        borderRadius: BorderRadius.circular(999.0),
+                        border: Border.all(
+                          color: isKeptOffline
+                              ? (theme.highContrast
+                                    ? theme.colors.textPrimary
+                                    : theme.colors.accent)
+                              : theme.colors.divider,
+                          width: (isKeptOffline || theme.highContrast)
+                              ? 1.5
+                              : 1.0,
+                        ),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            VynIcon.id(
+                              isKeptOffline
+                                  ? VynIconId.check
+                                  : VynIconId.download,
+                              size: 16.0,
+                              color: isKeptOffline
+                                  ? (theme.highContrast
+                                        ? theme.colors.textPrimary
+                                        : theme.colors.accent)
+                                  : theme.colors.textPrimary,
+                              excludeFromSemantics: true,
+                            ),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                isKeptOffline ? 'Kept offline' : 'Keep offline',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.typography.songTitle.copyWith(
+                                  fontSize: 13.5,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
             ),
           ],
         ),

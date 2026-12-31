@@ -80,7 +80,15 @@ class VynQueuePane extends ConsumerWidget {
               ? _QueueEmptyState(theme: theme)
               : ListView.separated(
                   key: const Key('queue-list-view'),
-                  padding: EdgeInsets.only(bottom: theme.spacing.md),
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  // Upstream `#113`: include bottom safe-area + control clearance
+                  // so half-screen Up Next always scrolls cleanly to the last track.
+                  padding: EdgeInsets.only(
+                    bottom:
+                        theme.spacing.md +
+                        MediaQuery.paddingOf(context).bottom +
+                        (pendingUndo != null ? 88.0 : 56.0),
+                  ),
                   itemCount: queue.items.length,
                   separatorBuilder: (_, _) => SizedBox(height: theme.spacing.xs),
                   itemBuilder: (context, index) {

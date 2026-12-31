@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use vyn_core::local_audio::{LocalAudioOutput, LocalMediaResolver, PcmSink};
-use vyn_core::lyrics::{LyricsPreferences, LyricsProvider};
+use vyn_core::lyrics::{LyricsPreferences, LyricsProvider, LyricsSource};
 use vyn_core::model::Track;
 use vyn_core::playback::{
     AudioOutput, Command, CommandAck, CommandEnvelope, CommandSource, EventSubscription,
@@ -210,6 +210,7 @@ pub struct BridgeSession {
     sound_store: Mutex<SoundProfileStore>,
     usual_sound: Mutex<SoundProfile>,
     lyrics_prefs: Mutex<LyricsPreferences>,
+    active_lyrics: Mutex<Option<(String, LyricsSource)>>,
 }
 
 impl BridgeSession {
@@ -256,6 +257,7 @@ impl BridgeSession {
             sound_store: Mutex::new(sound_store),
             usual_sound: Mutex::new(SoundProfile::default()),
             lyrics_prefs: Mutex::new(LyricsPreferences::default()),
+            active_lyrics: Mutex::new(None),
         };
 
         // Pass cmd_id = 0 (non-deduplicated) so caller cmd_id = 1 is never poisoned!
@@ -296,6 +298,7 @@ impl BridgeSession {
             sound_store: Mutex::new(sound_store),
             usual_sound: Mutex::new(SoundProfile::default()),
             lyrics_prefs: Mutex::new(LyricsPreferences::default()),
+            active_lyrics: Mutex::new(None),
         };
         let ack = session.send_command(0, CommandSource::System, None, Command::Initialize)?;
         match ack {
@@ -513,6 +516,29 @@ impl BridgeSession {
         self.ensure_open()?;
         let prefs = self.lyrics_prefs.lock().unwrap_or_else(|e| e.into_inner());
         Ok(f(&prefs))
+    }
+
+    /// Upstream `#1500`: caches or clears the active track's lyrics source so
+    /// remote/bridge clients can query a live now-playing lyrics snapshot.
+    pub fn set_active_lyrics(
+        &self,
+        track_id: String,
+        source: Option<LyricsSource>,
+    ) -> Result<(), BridgeError> {
+        self.ensure_open()?;
+        let mut slot = self.active_lyrics.lock().unwrap_or_else(|e| e.into_inner());
+        *slot = source.map(|src| (track_id, src));
+        Ok(())
+    }
+
+    /// Returns the cached lyrics source when it matches `track_id`.
+    pub fn active_lyrics_for(&self, track_id: &str) -> Result<Option<LyricsSource>, BridgeError> {
+        self.ensure_open()?;
+        let slot = self.active_lyrics.lock().unwrap_or_else(|e| e.into_inner());
+        Ok(slot
+            .as_ref()
+            .filter(|(id, _)| id == track_id)
+            .map(|(_, src)| src.clone()))
     }
 }
 

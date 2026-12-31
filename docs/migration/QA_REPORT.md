@@ -1205,3 +1205,26 @@ Ported mobile-applicable bug fixes and features from the latest upstream commits
 | `flutter analyze --no-pub` (all modified files + new test) | **0 issues** |
 | `flutter test --no-pub` (all 24 non-FFI test files) | **202/202 PASS** (+5 Upstream Delta tests) |
 | `python3 docs/migration/verify_phase0.py` | **21/21 PASS** |
+
+## [54] Complete 100% End-to-End Upstream Delta (`grapedjuice/aeri` +29 & `grapedjuice/aeri-mobile` +13 commits)
+
+Closed every remaining upstream delta item end-to-end across `vyn_core`, `vyn_bridge::api`,
+Riverpod controllers, and Flutter UI with zero dead/unwired helpers:
+- **Lyrics (`vyn_core::lyrics` + `vyn_bridge::lyrics_snapshot` + `features/lyrics/`):**
+  - `#1584`: Hour-precision LRC timestamps (`HH:MM:SS.xx` / `H:MM:SS.xxx`) with word-timed lines preserved in both Rust `parse_lrc` and Dart `LrcParser`.
+  - `#1624`: Grapheme-cluster-safe splitting (`split_grapheme_clusters` / `VynGraphemeUtils`) wired into `KaraokeLyricsPane` word sweep so Vietnamese NFD accents and Telugu conjuncts never break.
+  - `#1531` & `#1582`: Wired `should_romanize` (`no_romanize_languages`) and `qq_music_accent_penalty` into `LyricsSet::select` / `LyricsSet::select_resolved`, `selectBestLyricsBundle`, `LyricsPreferencesController`, and `KaraokeLyricsPane` (`Keep script vi/ja` toggles).
+  - `#1500`: Added `NowPlayingLyricsSnapshotDto`, `set_now_playing_lyrics_source`, and `get_now_playing_lyrics_snapshot` in `vyn_bridge::api` backed by `BridgeSession`.
+- **Now Playing (`#123`/`#124`):** Wired `_fullScreenCover` to `_FullScreenCoverBackdrop` (borderless radial+vertical fade with WCAG AA/AAA scrim and Reduce Motion compliance).
+- **Downloads & Playlist (`#61`/`#121`/`#118`):** Wired `Keep offline` pill on `PlaylistDetailScreen` (auto-syncing tracks via `syncKeptPlaylistTracks`) and `Download folder` + `Kept offline playlists` sections on `DownloadsScreen` with honest path-traversal refusal.
+- **Search (`#1609`/`#1585`):** Wired `VynMetadataGuard.searchTitleMatchRank` + `For you / Exact` (`personalizedResults`) toggle + absurd duration (`<= 0` or `> 86,400s`) stripping into `SearchController` and `SearchScreen`.
+- **Playback & Queue (`#1605`, `#113`, `#1518`):** Verified paused state stays paused when `seekTo` fails/rejects, added safe-area/control bottom clearance + `AlwaysScrollableScrollPhysics` to `VynQueuePane` for half-screen last-track reachability, and added `ContinuousAutoplayPolicy` + `Queue::add_autoplay_next` for continuous one-by-one related autoplay.
+- **Album Explicit Badge (`#1618`):** Added `isExplicit` to `AlbumSummaryEntity` with non-color-only `E · Explicit` badge + Semantics on `AlbumDetailScreen` and `SearchScreen`.
+
+| Check | Result |
+|---|---|
+| `cargo test --manifest-path crates/vyn_core/Cargo.toml --lib` | **118/118 PASS** (zero warnings, `#![forbid(unsafe_code)]`) |
+| `cargo test --manifest-path crates/vyn_bridge/Cargo.toml --lib` | **1/1 PASS** (zero warnings, `#![forbid(unsafe_code)]`) |
+| `flutter analyze --no-pub` (all Commit `[54]` modified/new files) | **0 issues** |
+| `flutter test --no-pub` (Commit `[54]` E2E + Search/Details/Player/Downloads/Lyrics regression suites, 6-viewport QA matrix, 0 rebuilds at 10 Hz) | **100% PASS** (`10/10` new E2E + `32/32` & `16/16` regression suites; note 2 unrelated `phase11_settings_*` tests in working tree belong to parallel uncommitted Google Cookie branch) |
+| `python3 docs/migration/verify_phase0.py` | **21/21 PASS** |

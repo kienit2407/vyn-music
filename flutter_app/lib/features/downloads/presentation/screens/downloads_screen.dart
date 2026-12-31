@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart' show TextInputAction;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -459,6 +460,18 @@ class DownloadsScreen extends ConsumerWidget {
                   ),
               ],
             ),
+            const SizedBox(height: 16),
+            _CustomDownloadFolderSection(
+              dlState: dlState,
+              controller: controller,
+            ),
+            if (dlState.keptPlaylistIds.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              _KeptPlaylistsSection(
+                dlState: dlState,
+                controller: controller,
+              ),
+            ],
           ],
         ),
       ),
@@ -1010,6 +1023,201 @@ class _DlBanner extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Upstream `#118`: Custom download folder selector wired to
+/// `DownloadsController.setCustomDownloadFolder` with honest path-traversal feedback.
+class _CustomDownloadFolderSection extends StatefulWidget {
+  const _CustomDownloadFolderSection({
+    required this.dlState,
+    required this.controller,
+  });
+
+  final DownloadsUiState dlState;
+  final DownloadsController controller;
+
+  @override
+  State<_CustomDownloadFolderSection> createState() =>
+      _CustomDownloadFolderSectionState();
+}
+
+class _CustomDownloadFolderSectionState
+    extends State<_CustomDownloadFolderSection> {
+  late final TextEditingController _folderController;
+  final FocusNode _folderFocus = FocusNode();
+  final GlobalKey<EditableTextState> _folderEditableKey =
+      GlobalKey<EditableTextState>();
+
+  @override
+  void initState() {
+    super.initState();
+    _folderController = TextEditingController(
+      text: widget.dlState.customDownloadFolder ?? '',
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant _CustomDownloadFolderSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final next = widget.dlState.customDownloadFolder ?? '';
+    if (oldWidget.dlState.customDownloadFolder !=
+            widget.dlState.customDownloadFolder &&
+        _folderController.text != next) {
+      _folderController.text = next;
+    }
+  }
+
+  @override
+  void dispose() {
+    _folderController.dispose();
+    _folderFocus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = VynTheme.of(context);
+    final colors = theme.colors;
+    final minTarget = VynTouchTarget.minForContext(context);
+    final currentDest =
+        widget.dlState.customDownloadFolder ?? 'Vyn app storage (default)';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Download folder', style: theme.typography.songTitle),
+        const SizedBox(height: 4),
+        Text(
+          'Destination: $currentDest',
+          key: const Key('downloads-folder-path'),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: theme.typography.caption.copyWith(
+            color: colors.textSecondary,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Semantics(
+          textField: true,
+          label: 'Custom download folder path',
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              _folderFocus.requestFocus();
+              _folderEditableKey.currentState?.requestKeyboard();
+            },
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: minTarget),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: colors.surfaceElevated,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: colors.divider,
+                    width: theme.highContrast ? 1.5 : 1.0,
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 10,
+                  ),
+                  child: KeyedSubtree(
+                    key: const Key('downloads-folder-input'),
+                    child: EditableText(
+                      key: _folderEditableKey,
+                      controller: _folderController,
+                      focusNode: _folderFocus,
+                      autofocus: false,
+                      maxLines: 1,
+                      textInputAction: TextInputAction.done,
+                      style: theme.typography.bodySmall.copyWith(
+                        color: colors.textPrimary,
+                      ),
+                      cursorColor: colors.accent,
+                      backgroundCursorColor: colors.divider,
+                      onSubmitted: (val) =>
+                          widget.controller.setCustomDownloadFolder(val),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            _DlPillButton(
+              key: const Key('downloads-folder-apply-btn'),
+              icon: VynIconId.check,
+              label: 'Set folder',
+              emphasized: true,
+              onPressed: () => widget.controller.setCustomDownloadFolder(
+                _folderController.text,
+              ),
+            ),
+            if (widget.dlState.customDownloadFolder != null)
+              _DlPillButton(
+                key: const Key('downloads-folder-reset-btn'),
+                icon: VynIconId.x,
+                label: 'Reset default',
+                onPressed: () {
+                  _folderController.clear();
+                  widget.controller.setCustomDownloadFolder(null);
+                },
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// Upstream `#61` / `#121`: displays playlists currently kept synchronized offline
+/// with one-tap unkeep control.
+class _KeptPlaylistsSection extends StatelessWidget {
+  const _KeptPlaylistsSection({
+    required this.dlState,
+    required this.controller,
+  });
+
+  final DownloadsUiState dlState;
+  final DownloadsController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = VynTheme.of(context);
+    final keptIds = dlState.keptPlaylistIds.toList()..sort();
+
+    return Column(
+      key: const Key('downloads-kept-playlists-section'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Kept offline playlists (${keptIds.length})',
+          style: theme.typography.songTitle,
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final id in keptIds)
+              _DlPillButton(
+                key: Key('downloads-unkeep-playlist-$id'),
+                icon: VynIconId.check,
+                label: '$id · Keep offline',
+                emphasized: true,
+                onPressed: () => controller.toggleKeepPlaylistOffline(id),
+              ),
+          ],
+        ),
+      ],
     );
   }
 }

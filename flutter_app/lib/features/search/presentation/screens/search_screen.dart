@@ -424,18 +424,80 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                             hPad,
                             14,
                           ),
-                          child: Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              for (final scope in SearchScope.values)
-                                _SearchScopeChip(
-                                  scope: scope,
-                                  selected: searchState.scope == scope,
-                                  onTap: () =>
-                                      unawaited(controller.selectScope(scope)),
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              children: [
+                                for (final scope in SearchScope.values) ...[
+                                  _SearchScopeChip(
+                                    scope: scope,
+                                    selected: searchState.scope == scope,
+                                    onTap: () => unawaited(
+                                      controller.selectScope(scope),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                ],
+                                VynPressable(
+                                  key: const Key('search-personalized-toggle'),
+                                  selected: searchState.personalizedResults,
+                                  semanticLabel: searchState.personalizedResults
+                                      ? 'Personalized search results enabled'
+                                      : 'Personalized search results disabled',
+                                  borderRadius: 999.0,
+                                  onPressed: () => unawaited(
+                                    controller.togglePersonalizedResults(),
+                                  ),
+                                  child: ExcludeSemantics(
+                                    child: DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        color: searchState.personalizedResults
+                                            ? theme.colors.surfaceElevated
+                                            : theme.colors.surface,
+                                        borderRadius: BorderRadius.circular(
+                                          999.0,
+                                        ),
+                                        border: Border.all(
+                                          color: searchState.personalizedResults
+                                              ? (theme.highContrast
+                                                    ? theme.colors.textPrimary
+                                                    : theme.colors.accent)
+                                              : theme.colors.divider,
+                                          width:
+                                              (searchState
+                                                      .personalizedResults ||
+                                                  theme.highContrast)
+                                              ? 1.5
+                                              : 1.0,
+                                        ),
+                                      ),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                          vertical: 8,
+                                        ),
+                                        child: Text(
+                                          searchState.personalizedResults
+                                              ? 'For you'
+                                              : 'Exact',
+                                          maxLines: 1,
+                                          softWrap: false,
+                                          style: theme.typography.caption
+                                              .copyWith(
+                                                color: theme.colors.textPrimary,
+                                                fontWeight:
+                                                    searchState
+                                                        .personalizedResults
+                                                    ? FontWeight.w600
+                                                    : FontWeight.w500,
+                                              ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
                                 ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
 
@@ -1263,6 +1325,7 @@ class _SearchResultsSection extends StatelessWidget {
                   icon: VynIconId.disc3,
                   title: album.title,
                   subtitle: '${album.artistName} · ${album.year}',
+                  explicit: album.isExplicit,
                   onTap: () => onOpenAlbum(album.id),
                 ),
               ),
@@ -1582,6 +1645,7 @@ class _SearchEntityRow extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.onTap,
+    this.explicit = false,
   });
 
   final Key rowKey;
@@ -1589,13 +1653,16 @@ class _SearchEntityRow extends StatelessWidget {
   final String title;
   final String subtitle;
   final VoidCallback onTap;
+  final bool explicit;
 
   @override
   Widget build(BuildContext context) {
     final theme = VynTheme.of(context);
     return VynPressable(
       key: rowKey,
-      semanticLabel: '$title, $subtitle',
+      semanticLabel: explicit
+          ? '$title, Explicit, $subtitle'
+          : '$title, $subtitle',
       borderRadius: 14.0,
       onPressed: onTap,
       child: ExcludeSemantics(
@@ -1624,11 +1691,49 @@ class _SearchEntityRow extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.typography.songTitle.copyWith(fontSize: 15),
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.typography.songTitle.copyWith(
+                                fontSize: 15,
+                              ),
+                            ),
+                          ),
+                          if (explicit) ...[
+                            const SizedBox(width: 6),
+                            DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: theme.colors.surface,
+                                borderRadius: BorderRadius.circular(4),
+                                border: Border.all(
+                                  color: theme.highContrast
+                                      ? theme.colors.textPrimary
+                                      : theme.colors.textSecondary,
+                                  width: theme.highContrast ? 1.5 : 1.0,
+                                ),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 5,
+                                  vertical: 1,
+                                ),
+                                child: Text(
+                                  'E',
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  style: theme.typography.timestamp.copyWith(
+                                    color: theme.colors.textPrimary,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                       Text(
                         subtitle,

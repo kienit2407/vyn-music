@@ -110,6 +110,7 @@ class AlbumSummaryEntity {
     required this.year,
     required this.accentArgb,
     this.subtitle = '',
+    this.isExplicit = false,
   });
 
   final String id;
@@ -119,6 +120,9 @@ class AlbumSummaryEntity {
   final int year;
   final int accentArgb;
   final String subtitle;
+
+  /// Upstream `#1618`: whether this album carries an Explicit content advisory.
+  final bool isExplicit;
 
   @override
   bool operator ==(Object other) =>
@@ -130,11 +134,20 @@ class AlbumSummaryEntity {
           other.artistName == artistName &&
           other.year == year &&
           other.accentArgb == accentArgb &&
-          other.subtitle == subtitle;
+          other.subtitle == subtitle &&
+          other.isExplicit == isExplicit;
 
   @override
-  int get hashCode =>
-      Object.hash(id, title, artistId, artistName, year, accentArgb, subtitle);
+  int get hashCode => Object.hash(
+    id,
+    title,
+    artistId,
+    artistName,
+    year,
+    accentArgb,
+    subtitle,
+    isExplicit,
+  );
 }
 
 /// Full Album detail payload.
@@ -564,4 +577,30 @@ bool _listEquals<T>(List<T> a, List<T> b) {
     if (a[i] != b[i]) return false;
   }
   return true;
+}
+
+/// Pure-Dart metadata & search ranking guards mirroring `vyn_core::innertube`
+/// (`#1585` absurd duration guard, `#1609` exact-title ranking).
+abstract final class VynMetadataGuard {
+  static const int maxValidDurationSecs = 86400;
+
+  /// Upstream `#1585`: refuses zero, negative, or absurd (> 24h) durations.
+  static int? parseSafeDurationSecs(int? rawSecs) {
+    if (rawSecs == null || rawSecs <= 0 || rawSecs > maxValidDurationSecs) {
+      return null;
+    }
+    return rawSecs;
+  }
+
+  /// Upstream `#1609`: ranks exact case-insensitive title matches highest (3),
+  /// prefix matches next (2), substring matches (1), and non-matches (0).
+  static int searchTitleMatchRank(String query, String title) {
+    final q = query.trim().toLowerCase();
+    final t = title.trim().toLowerCase();
+    if (q.isEmpty || t.isEmpty) return 0;
+    if (t == q) return 3;
+    if (t.startsWith(q)) return 2;
+    if (t.contains(q)) return 1;
+    return 0;
+  }
 }

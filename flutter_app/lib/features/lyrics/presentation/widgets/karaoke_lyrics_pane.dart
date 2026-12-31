@@ -209,7 +209,7 @@ class _KaraokeLyricsPaneState extends ConsumerState<KaraokeLyricsPane> {
     }
 
     final showTrans = prefs.shouldTranslateLanguage(bundle?.languageCode);
-    final showRom = prefs.showRomanization;
+    final showRom = prefs.shouldRomanizeLanguage(bundle?.languageCode);
     final header = _KaraokeHeaderBar(
       trackId: trackId,
       syncKind: doc.syncKind,
@@ -520,6 +520,16 @@ class _KaraokeOptionsPanel extends ConsumerWidget {
                   semanticLabel: 'Do not translate $lang lyrics',
                   active: prefs.doNotTranslateLanguages.contains(lang),
                   onPressed: () => prefsCtrl.toggleDoNotTranslate(lang),
+                ),
+              for (final lang in const ['vi', 'ja'])
+                _OffsetChipButton(
+                  key: Key('karaoke-no-rom-$lang'),
+                  label: prefs.noRomanizeLanguages.contains(lang)
+                      ? 'Keep script $lang: On'
+                      : 'Keep script $lang: Off',
+                  semanticLabel: 'Do not romanize $lang lyrics',
+                  active: prefs.noRomanizeLanguages.contains(lang),
+                  onPressed: () => prefsCtrl.toggleNoRomanize(lang),
                 ),
               _OffsetChipButton(
                 key: const Key('karaoke-share-btn'),
@@ -1285,6 +1295,7 @@ class _ActiveWordSyncedLineContent extends ConsumerWidget {
                   word: line.words[w],
                   wordIndex: w,
                   activeWordIndex: activeWordIndex,
+                  wordProgress: wordProgress,
                   upcomingWordColor: upcomingWordColor,
                 ),
             ],
@@ -1309,6 +1320,7 @@ class _ActiveWordSyncedLineContent extends ConsumerWidget {
     required LyricsWordEntity word,
     required int wordIndex,
     required int? activeWordIndex,
+    required double wordProgress,
     required Color upcomingWordColor,
   }) {
     final isPastWord = activeWordIndex != null && wordIndex < activeWordIndex;
@@ -1316,16 +1328,35 @@ class _ActiveWordSyncedLineContent extends ConsumerWidget {
         activeWordIndex != null && wordIndex == activeWordIndex;
 
     if (isCurrentWord) {
+      // Upstream `#1624`: split active word strictly at grapheme-cluster
+      // boundaries so Vietnamese combining marks and Telugu conjuncts stay intact.
+      final split = VynGraphemeUtils.highlightPrefixByProgress(
+        word.text,
+        wordProgress,
+      );
+      final activeStyle = baseStyle.copyWith(
+        color: activeAccentInk,
+        fontWeight: FontWeight.w800,
+        decoration: theme.highContrast
+            ? TextDecoration.underline
+            : TextDecoration.none,
+        decorationColor: activeAccentInk,
+      );
+      if (split.remaining.isEmpty) {
+        return TextSpan(text: word.text, style: activeStyle);
+      }
       return TextSpan(
-        text: word.text,
-        style: baseStyle.copyWith(
-          color: activeAccentInk,
-          fontWeight: FontWeight.w800,
-          decoration: theme.highContrast
-              ? TextDecoration.underline
-              : TextDecoration.none,
-          decorationColor: activeAccentInk,
-        ),
+        children: [
+          if (split.highlighted.isNotEmpty)
+            TextSpan(text: split.highlighted, style: activeStyle),
+          TextSpan(
+            text: split.remaining,
+            style: baseStyle.copyWith(
+              color: upcomingWordColor,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
       );
     }
     if (isPastWord) {

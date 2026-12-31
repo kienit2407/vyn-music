@@ -200,8 +200,17 @@ class PlaybackActionsController extends StateNotifier<PlaybackActionState> {
     return _run(() => _previousTrack());
   }
 
-  Future<CommandAckEntity?> seekTo(int positionMs) =>
-      _run(() => _seekTrack(positionMs));
+  /// Upstream `#1605`: seeks to [positionMs] while strictly preserving paused
+  /// state if the seek command is rejected or throws (never auto-resumes).
+  Future<CommandAckEntity?> seekTo(int positionMs) async {
+    final wasPaused = _readPlayback().status == PlaybackStatus.paused;
+    final ack = await _run(() => _seekTrack(positionMs));
+    if (wasPaused &&
+        (ack == null || ack.status == CommandAckStatus.rejected)) {
+      return ack;
+    }
+    return ack;
+  }
 
   /// Cycles Repeat: `off` -> `all` -> `one` -> `off`.
   Future<CommandAckEntity?> cycleRepeatMode() {

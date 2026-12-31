@@ -78,6 +78,11 @@ class LyricsPreferencesController
     if (!mounted) return;
     state = state.toggleDoNotTranslate(languageCode);
   }
+
+  void toggleNoRomanize(String languageCode) {
+    if (!mounted) return;
+    state = state.toggleNoRomanize(languageCode);
+  }
 }
 
 final lyricsPreferencesProvider =
@@ -175,9 +180,32 @@ _kAuthorizedLyricsSupplements = {
   ),
 };
 
+/// Selects the highest-ranked bundle applying `#1582` `qqMusicAccentPenalty`
+/// so ASCII-only QQ Music copies are demoted behind properly accented sources.
+ResolvedLyricsBundleEntity? selectBestLyricsBundle(
+  List<({String providerKey, ResolvedLyricsBundleEntity bundle})> candidates,
+) {
+  ResolvedLyricsBundleEntity? bestPenalized;
+  for (final candidate in candidates) {
+    final sampleText = candidate.bundle.document.lines
+        .take(16)
+        .map((l) => l.text)
+        .join(' ');
+    final penalty = LyricsPreferencesEntity.qqMusicAccentPenalty(
+      candidate.providerKey,
+      sampleText,
+    );
+    if (penalty == 0) {
+      return candidate.bundle;
+    }
+    bestPenalized ??= candidate.bundle;
+  }
+  return bestPenalized;
+}
+
 /// Resolves the active lyrics bundle strictly following user source priority &
-/// fallback order. Never watches `playbackPositionProvider`, so 10 Hz playback
-/// ticks never re-parse LRC text.
+/// fallback order (with `#1582` QQ Music accent penalty). Never watches
+/// `playbackPositionProvider`, so 10 Hz playback ticks never re-parse LRC text.
 final activeLyricsBundleProvider = Provider<ResolvedLyricsBundleEntity?>((ref) {
   final trackId = ref.watch(playbackProvider.select((p) => p.currentTrack?.id));
   if (trackId == null || trackId.isEmpty) return null;
@@ -194,6 +222,8 @@ final activeLyricsBundleProvider = Provider<ResolvedLyricsBundleEntity?>((ref) {
 
   final supplement = _kAuthorizedLyricsSupplements[trackId];
   final lang = supplement?.languageCode ?? 'en';
+  final candidates =
+      <({String providerKey, ResolvedLyricsBundleEntity bundle})>[];
 
   for (final source in priority) {
     switch (source) {
@@ -201,12 +231,15 @@ final activeLyricsBundleProvider = Provider<ResolvedLyricsBundleEntity?>((ref) {
         if (manualRaw != null && manualRaw.trim().isNotEmpty) {
           final doc = LrcParser.parse(manualRaw, trackId: trackId);
           if (doc.isUsable) {
-            return ResolvedLyricsBundleEntity(
-              document: doc,
-              source: LyricsSourceKind.manualImported,
-              languageCode: lang,
-              isShareAuthorized: true,
-            );
+            candidates.add((
+              providerKey: 'local-synced',
+              bundle: ResolvedLyricsBundleEntity(
+                document: doc,
+                source: LyricsSourceKind.manualImported,
+                languageCode: lang,
+                isShareAuthorized: true,
+              ),
+            ));
           }
         }
       case LyricsSourceKind.embeddedLocal:
@@ -214,14 +247,19 @@ final activeLyricsBundleProvider = Provider<ResolvedLyricsBundleEntity?>((ref) {
         if (catalogRaw != null && catalogRaw.trim().isNotEmpty) {
           final doc = LrcParser.parse(catalogRaw, trackId: trackId);
           if (doc.isUsable) {
-            return ResolvedLyricsBundleEntity(
-              document: doc,
-              source: source,
-              languageCode: lang,
-              isShareAuthorized: true,
-              romanizedByLine: supplement?.romanized ?? const {},
-              translatedByLine: supplement?.translated ?? const {},
-            );
+            candidates.add((
+              providerKey: source == LyricsSourceKind.embeddedLocal
+                  ? 'local-synced'
+                  : 'lrclib-synced',
+              bundle: ResolvedLyricsBundleEntity(
+                document: doc,
+                source: source,
+                languageCode: lang,
+                isShareAuthorized: true,
+                romanizedByLine: supplement?.romanized ?? const {},
+                translatedByLine: supplement?.translated ?? const {},
+              ),
+            ));
           }
         }
       case LyricsSourceKind.plainFallback:
@@ -238,19 +276,22 @@ final activeLyricsBundleProvider = Provider<ResolvedLyricsBundleEntity?>((ref) {
               ]),
             );
             if (plainDoc.isUsable) {
-              return ResolvedLyricsBundleEntity(
-                document: plainDoc,
-                source: LyricsSourceKind.plainFallback,
-                languageCode: lang,
-                isShareAuthorized: true,
-              );
+              candidates.add((
+                providerKey: 'local-plain',
+                bundle: ResolvedLyricsBundleEntity(
+                  document: plainDoc,
+                  source: LyricsSourceKind.plainFallback,
+                  languageCode: lang,
+                  isShareAuthorized: true,
+                ),
+              ));
             }
           }
         }
     }
   }
 
-  return null;
+  return selectBestLyricsBundle(candidates);
 });
 
 /// Parses local authorized lyrics ONLY when the active track ID or priority changes.

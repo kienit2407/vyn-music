@@ -32,6 +32,7 @@ class LyricsPreferencesEntity {
     this.showTranslation = false,
     this.showRomanization = false,
     this.doNotTranslateLanguages = const {'en'},
+    this.noRomanizeLanguages = const {},
   });
 
   final List<LyricsSourceKind> sourcePriority;
@@ -43,10 +44,26 @@ class LyricsPreferencesEntity {
   /// [showTranslation] is enabled (`MIGRATION_PLAN.md` §10.2 & §10.4).
   final Set<String> doNotTranslateLanguages;
 
+  /// Upstream `#1531`: ISO-639-1 language codes whose original script is preserved
+  /// without romanization even when [showRomanization] is enabled.
+  final Set<String> noRomanizeLanguages;
+
   static String _normalizePrimaryLanguage(String languageCode) {
     final trimmed = languageCode.trim().toLowerCase();
     if (trimmed.isEmpty) return '';
     return trimmed.split(RegExp('[-_]')).first;
+  }
+
+  /// Upstream `#1582`: mirrors `vyn_core::lyrics::qq_music_accent_penalty` so
+  /// ASCII-only QQ Music copies that lost diacritics are demoted behind accented
+  /// sources.
+  static int qqMusicAccentPenalty(String providerKey, String text) {
+    final lower = providerKey.trim().toLowerCase();
+    if (lower != 'qqmusic' && lower != 'qq_music') {
+      return 0;
+    }
+    final hasNonAscii = text.runes.any((r) => r > 0x7F);
+    return hasNonAscii ? 0 : -1;
   }
 
   bool shouldTranslateLanguage(String? languageCode) {
@@ -55,6 +72,17 @@ class LyricsPreferencesEntity {
     final primary = _normalizePrimaryLanguage(languageCode);
     if (primary.isEmpty) return true;
     return !doNotTranslateLanguages.any(
+      (code) => _normalizePrimaryLanguage(code) == primary,
+    );
+  }
+
+  /// Upstream `#1531`: mirrors `vyn_core::lyrics::should_romanize`.
+  bool shouldRomanizeLanguage(String? languageCode) {
+    if (!showRomanization) return false;
+    if (languageCode == null || languageCode.trim().isEmpty) return true;
+    final primary = _normalizePrimaryLanguage(languageCode);
+    if (primary.isEmpty) return true;
+    return !noRomanizeLanguages.any(
       (code) => _normalizePrimaryLanguage(code) == primary,
     );
   }
@@ -87,12 +115,25 @@ class LyricsPreferencesEntity {
     );
   }
 
+  LyricsPreferencesEntity toggleNoRomanize(String languageCode) {
+    final code = _normalizePrimaryLanguage(languageCode);
+    if (code.isEmpty) return this;
+    final next = Set<String>.from(noRomanizeLanguages);
+    if (!next.add(code)) {
+      next.remove(code);
+    }
+    return copyWith(
+      noRomanizeLanguages: Set<String>.unmodifiable(next),
+    );
+  }
+
   LyricsPreferencesEntity copyWith({
     List<LyricsSourceKind>? sourcePriority,
     int? globalOffsetMs,
     bool? showTranslation,
     bool? showRomanization,
     Set<String>? doNotTranslateLanguages,
+    Set<String>? noRomanizeLanguages,
   }) {
     return LyricsPreferencesEntity(
       sourcePriority: sourcePriority == null
@@ -107,6 +148,9 @@ class LyricsPreferencesEntity {
       doNotTranslateLanguages: doNotTranslateLanguages == null
           ? this.doNotTranslateLanguages
           : Set<String>.unmodifiable(doNotTranslateLanguages),
+      noRomanizeLanguages: noRomanizeLanguages == null
+          ? this.noRomanizeLanguages
+          : Set<String>.unmodifiable(noRomanizeLanguages),
     );
   }
 
@@ -118,7 +162,8 @@ class LyricsPreferencesEntity {
           other.globalOffsetMs == globalOffsetMs &&
           other.showTranslation == showTranslation &&
           other.showRomanization == showRomanization &&
-          _setEquals(other.doNotTranslateLanguages, doNotTranslateLanguages);
+          _setEquals(other.doNotTranslateLanguages, doNotTranslateLanguages) &&
+          _setEquals(other.noRomanizeLanguages, noRomanizeLanguages);
 
   @override
   int get hashCode => Object.hash(
@@ -127,6 +172,7 @@ class LyricsPreferencesEntity {
     showTranslation,
     showRomanization,
     Object.hashAllUnordered(doNotTranslateLanguages),
+    Object.hashAllUnordered(noRomanizeLanguages),
   );
 }
 

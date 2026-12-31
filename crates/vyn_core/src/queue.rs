@@ -1492,6 +1492,23 @@ impl Queue {
         was_at_end
     }
 
+    /// Upstream `#1518`: appends a single related autoplay track to the tail of the
+    /// queue (one song at a time) when eligible. Returns `true` if the track was added.
+    pub fn add_autoplay_next(&mut self, seed: &str, track: Track) -> bool {
+        if track.id == seed || (self.hide_explicit && track.explicit) {
+            return false;
+        }
+        if self.entries.iter().any(|e| e.track.id == track.id) {
+            return false;
+        }
+        self.elsewhere.insert(track.id.clone());
+        self.entries.push(Entry {
+            radio: true,
+            ..Entry::from(track)
+        });
+        true
+    }
+
     /// The next page of the playlist the queue fills from (`id`, `load`) joins it; `more`:
     /// pages still follow. `playing_it`: the queue still plays that playlist. `None` when
     /// the page doesn't apply (though the last one still ends the fill); an empty last

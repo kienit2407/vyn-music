@@ -114,6 +114,11 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
         ? parentTheme.colors.background
         : Color.lerp(accentSeed, parentTheme.colors.background, 0.84)!;
     final bgBottom = parentTheme.colors.background;
+    final coverFadeDur = VynMotion.resolveDuration(
+      context,
+      VynMotionTokens.contentCrossfade,
+    );
+    final coverFadeCurve = VynMotion.resolveCurve(context, VynCurves.standard);
 
     final safePadding = MediaQuery.paddingOf(context);
     final safeOrigin = Offset(safePadding.left, safePadding.top);
@@ -127,99 +132,121 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
           colors: [bgTop, bgBottom],
         ),
       ),
-      child: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final hinge = VynHingeGeometry.fromContext(
-              context,
-              constraints,
-              containerOrigin: safeOrigin,
-            );
-            final layoutClass = hinge.layoutClass;
-            final theme = parentTheme.withTabletMetrics(layoutClass.isTablet);
-            final hPad = layoutClass.horizontalPadding;
-            // Require >= 290px for the direction-aware primary pane on vertical splits
-            // (and >= 680px on flat tablets) so Android 48dp 5-button transport never
-            // overflows at 600px or asymmetric RTL/LTR folds.
-            final isRtl = Directionality.of(context) == TextDirection.rtl;
-            final startPaneWidth = isRtl
-                ? hinge.rightPaneWidth
-                : hinge.leftPaneWidth;
-            final endPaneWidth = isRtl
-                ? hinge.leftPaneWidth
-                : hinge.rightPaneWidth;
-            final useVerticalSplit =
-                hinge.hasVerticalSplit &&
-                startPaneWidth >= 290.0 &&
-                endPaneWidth >= 220.0;
-            // Account for the ~64px top bar above VynTwoPaneLayout so horizontal
-            // tabletop folds stay in sync with VynTwoPaneLayout's 160px floor.
-            final useHorizontalSplit =
-                hinge.hasHorizontalSplit &&
-                hinge.topPaneHeight >= 228.0 &&
-                hinge.bottomPaneHeight >= 180.0;
-            final useSplit =
-                useVerticalSplit ||
-                useHorizontalSplit ||
-                (!hinge.hasVerticalSplit && constraints.maxWidth >= 680.0);
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          // Upstream `#123` / `#124`: borderless full-screen cover wash that
+          // fades seamlessly into `colors.background` with zero hard seam and
+          // preserves WCAG AA/AAA foreground legibility + Reduce Motion.
+          IgnorePointer(
+            child: AnimatedOpacity(
+              key: const Key('now-playing-fullscreen-cover-backdrop'),
+              duration: coverFadeDur,
+              curve: coverFadeCurve,
+              opacity: _fullScreenCover ? 1.0 : 0.0,
+              child: _fullScreenCover
+                  ? _FullScreenCoverBackdrop(
+                      accentSeed: accentSeed,
+                      theme: parentTheme,
+                    )
+                  : const SizedBox.shrink(),
+            ),
+          ),
+          SafeArea(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final hinge = VynHingeGeometry.fromContext(
+                  context,
+                  constraints,
+                  containerOrigin: safeOrigin,
+                );
+                final layoutClass = hinge.layoutClass;
+                final theme = parentTheme.withTabletMetrics(layoutClass.isTablet);
+                final hPad = layoutClass.horizontalPadding;
+                // Require >= 290px for the direction-aware primary pane on vertical splits
+                // (and >= 680px on flat tablets) so Android 48dp 5-button transport never
+                // overflows at 600px or asymmetric RTL/LTR folds.
+                final isRtl = Directionality.of(context) == TextDirection.rtl;
+                final startPaneWidth = isRtl
+                    ? hinge.rightPaneWidth
+                    : hinge.leftPaneWidth;
+                final endPaneWidth = isRtl
+                    ? hinge.leftPaneWidth
+                    : hinge.rightPaneWidth;
+                final useVerticalSplit =
+                    hinge.hasVerticalSplit &&
+                    startPaneWidth >= 290.0 &&
+                    endPaneWidth >= 220.0;
+                // Account for the ~64px top bar above VynTwoPaneLayout so horizontal
+                // tabletop folds stay in sync with VynTwoPaneLayout's 160px floor.
+                final useHorizontalSplit =
+                    hinge.hasHorizontalSplit &&
+                    hinge.topPaneHeight >= 228.0 &&
+                    hinge.bottomPaneHeight >= 180.0;
+                final useSplit =
+                    useVerticalSplit ||
+                    useHorizontalSplit ||
+                    (!hinge.hasVerticalSplit && constraints.maxWidth >= 680.0);
 
-            return VynTheme(
-              data: theme,
-              child: PageStorage(
-                bucket: pageBucket,
-                child: DefaultTextStyle(
-                  style: theme.typography.body,
-                  child: Column(
-                    children: [
-                      _buildTopBar(
-                        context,
-                        theme: theme,
-                        hPad: hPad,
-                        activeTab: activeTab,
-                        useSplit: useSplit,
-                        useVerticalSplit: useVerticalSplit,
-                        startPaneWidth: startPaneWidth,
-                        hingeWidth: hinge.hingeWidth,
-                        endPaneWidth: endPaneWidth,
+                return VynTheme(
+                  data: theme,
+                  child: PageStorage(
+                    bucket: pageBucket,
+                    child: DefaultTextStyle(
+                      style: theme.typography.body,
+                      child: Column(
+                        children: [
+                          _buildTopBar(
+                            context,
+                            theme: theme,
+                            hPad: hPad,
+                            activeTab: activeTab,
+                            useSplit: useSplit,
+                            useVerticalSplit: useVerticalSplit,
+                            startPaneWidth: startPaneWidth,
+                            hingeWidth: hinge.hingeWidth,
+                            endPaneWidth: endPaneWidth,
+                          ),
+                          Expanded(
+                            child: useSplit
+                                ? _buildTwoPaneBody(
+                                    context,
+                                    theme: theme,
+                                    hPad: hPad,
+                                    activeTab: activeTab,
+                                    isHorizontalSplit:
+                                        useHorizontalSplit && !useVerticalSplit,
+                                    playback: playback,
+                                    adv: adv,
+                                    track: track,
+                                    hasTrack: hasTrack,
+                                    isPlaying: isPlaying,
+                                    isLiked: isLiked,
+                                  )
+                                : _buildPhoneBody(
+                                    context,
+                                    theme: theme,
+                                    hPad: hPad,
+                                    activeTab: activeTab,
+                                    maxHeight: constraints.maxHeight,
+                                    maxWidth: constraints.maxWidth,
+                                    playback: playback,
+                                    adv: adv,
+                                    track: track,
+                                    hasTrack: hasTrack,
+                                    isPlaying: isPlaying,
+                                    isLiked: isLiked,
+                                  ),
+                          ),
+                        ],
                       ),
-                      Expanded(
-                        child: useSplit
-                            ? _buildTwoPaneBody(
-                                context,
-                                theme: theme,
-                                hPad: hPad,
-                                activeTab: activeTab,
-                                isHorizontalSplit:
-                                    useHorizontalSplit && !useVerticalSplit,
-                                playback: playback,
-                                adv: adv,
-                                track: track,
-                                hasTrack: hasTrack,
-                                isPlaying: isPlaying,
-                                isLiked: isLiked,
-                              )
-                            : _buildPhoneBody(
-                                context,
-                                theme: theme,
-                                hPad: hPad,
-                                activeTab: activeTab,
-                                maxHeight: constraints.maxHeight,
-                                maxWidth: constraints.maxWidth,
-                                playback: playback,
-                                adv: adv,
-                                track: track,
-                                hasTrack: hasTrack,
-                                isPlaying: isPlaying,
-                                isLiked: isLiked,
-                              ),
-                      ),
-                    ],
+                    ),
                   ),
-                ),
-              ),
-            );
-          },
-        ),
+                );
+              },
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1228,6 +1255,79 @@ class _NowPlayingArtwork extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Upstream `#123` / `#124`: borderless full-screen cover wash behind Now Playing.
+/// Uses a smooth radial bloom + multi-stop vertical scrim fading seamlessly into
+/// `theme.colors.background` (zero hard seam) while preserving WCAG AA/AAA text
+/// and control legibility in both standard and High Contrast modes.
+class _FullScreenCoverBackdrop extends StatelessWidget {
+  const _FullScreenCoverBackdrop({
+    required this.accentSeed,
+    required this.theme,
+  });
+
+  final Color accentSeed;
+  final VynThemeData theme;
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = theme.colors.background;
+    if (theme.highContrast) {
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            stops: const [0.0, 0.55, 1.0],
+            colors: [
+              Color.lerp(accentSeed, bg, 0.88)!,
+              Color.lerp(accentSeed, bg, 0.96)!,
+              bg,
+            ],
+          ),
+        ),
+      );
+    }
+
+    final bloomTop = Color.lerp(accentSeed, bg, 0.34)!;
+    final bloomMid = Color.lerp(accentSeed, bg, 0.62)!;
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: RadialGradient(
+              center: const Alignment(0.0, -0.35),
+              radius: 1.05,
+              stops: const [0.0, 0.52, 1.0],
+              colors: [
+                bloomTop.withValues(alpha: 0.72),
+                bloomMid.withValues(alpha: 0.44),
+                bg.withValues(alpha: 0.0),
+              ],
+            ),
+          ),
+        ),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              stops: const [0.0, 0.42, 0.78, 1.0],
+              colors: [
+                bg.withValues(alpha: 0.24),
+                bg.withValues(alpha: 0.46),
+                bg.withValues(alpha: 0.84),
+                bg,
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
