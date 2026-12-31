@@ -1,5 +1,4 @@
 rust_root: ../crates/vyn_bridge_frb
 rust_input: crate::api
-rust_output: ../crates/vyn_bridge_frb/src/frb_generated.rs
 dart_output: lib/core/bridge/generated
 dart_entrypoint_class_name: VynRustLib

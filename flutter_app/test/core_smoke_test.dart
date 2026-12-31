@@ -7,7 +7,24 @@ import 'package:vyn_flutter/core/bridge/core_gateway.dart';
 
 class _FakeGateway implements CoreGateway {
   @override
-  Future<void> initialize({required String dataDir, String? localMediaDir}) async {}
+  Future<void> initialize({
+    required String dataDir,
+    String? localMediaDir,
+    int? decodeChunkPaceMs,
+  }) async {}
+
+  @override
+  Future<void> playTracks(
+    List<CoreTrack> tracks, {
+    int startIndex = 0,
+    int cmdId = 0,
+  }) async {}
+
+  @override
+  Future<void> pause({int cmdId = 0}) async {}
+
+  @override
+  Future<int> observedPcmFrames() async => 0;
 
   @override
   Stream<CoreSnapshot> watch() => Stream.value(

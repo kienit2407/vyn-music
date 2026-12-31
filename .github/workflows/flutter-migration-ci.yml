@@ -37,12 +37,13 @@ jobs:
           cargo test --manifest-path crates/vyn_core/Cargo.toml --locked --features mobile-queue
       - name: vyn_bridge tests
         run: cargo test --manifest-path crates/vyn_bridge/Cargo.toml --locked
-      - name: Format
+      - name: Format & Phase 0/baseline checks
         run: |
           cargo fmt --manifest-path crates/vyn_core/Cargo.toml --all -- --check
           cargo fmt --manifest-path crates/vyn_bridge/Cargo.toml --all -- --check
+          python3 docs/migration/run_source_baseline.py --current
 
-  flutter-bridge:
+  flutter-bridge-ffi:
     needs: rust-core
     runs-on: ubuntu-24.04
     steps:
@@ -62,27 +63,34 @@ jobs:
         run: |
           flutter create --platforms=android,ios --project-name vyn_flutter --org dev.ytmrs .
           python3 scripts/configure_platforms.py
-      - name: Generate bridge code
+      - name: Resolve Dart packages
         working-directory: flutter_app
-        run: |
-          flutter pub get
-          flutter_rust_bridge_codegen generate
-      - name: Check Rust glue
-        run: cargo check --manifest-path crates/vyn_bridge_frb/Cargo.toml
-      - name: Analyze and test Dart
+        run: flutter pub get
+      - name: Generate FRB v2 bindings
+        working-directory: flutter_app
+        run: RUST_LOG=info flutter_rust_bridge_codegen generate
+      - name: Generate Freezed classes (build_runner)
+        working-directory: flutter_app
+        run: dart run build_runner build --delete-conflicting-outputs
+      - name: Compile real host Rust FFI shared library
+        run: cargo build --manifest-path crates/vyn_bridge_frb/Cargo.toml
+      - name: Analyze Dart & run widget + live Rust FFI tests
         working-directory: flutter_app
         run: |
           flutter analyze
-          flutter test
+          LIB_PATH="$(realpath ../crates/vyn_bridge_frb/target/debug/libvyn_bridge_frb.so)"
+          test -s "$LIB_PATH"
+          VYN_BRIDGE_LIB_PATH="$LIB_PATH" flutter test --reporter expanded
 
   android-debug:
-    needs: flutter-bridge
+    needs: flutter-bridge-ffi
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - name: Install pinned Rust with Android targets
+      - name: Install pinned Rust with Android ARM64 + ARMv7 targets
         run: |
           rustup toolchain install "$VYN_RUST_TOOLCHAIN" --profile minimal \
             --target aarch64-linux-android --target armv7-linux-androideabi
@@ -91,25 +99,97 @@ jobs:
         with:
           channel: stable
           cache: true
-      - name: Android NDK
+      - name: Prepare Android SDK & NDK
         run: |
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK missing}}"
           "${sdk}/cmdline-tools/latest/bin/sdkmanager" --install 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
       - name: Install FRB codegen
         run: cargo install flutter_rust_bridge_codegen --version "$FRB_VERSION" --locked
-      # TODO([20]): Rust is not yet linked into Gradle (needs FRB/Cargokit integration);
-      # this job currently proves only that the Flutter host builds for both ABIs.
-      - name: Build debug APKs (Flutter host only)
+      - name: Generate FRB bindings & configure Android QA host
         working-directory: flutter_app
         run: |
           flutter create --platforms=android --project-name vyn_flutter --org dev.ytmrs .
           python3 scripts/configure_platforms.py android
           flutter pub get
           flutter_rust_bridge_codegen generate
+          dart run build_runner build --delete-conflicting-outputs
+      - name: Cross-compile libvyn_bridge_frb.so for arm64-v8a & armeabi-v7a (API 26)
+        run: |
+          set -euo pipefail
+          ndk="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}/ndk/28.2.13676358"
+          toolchain="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$toolchain/aarch64-linux-android26-clang"
+          export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="$toolchain/armv7a-linux-androideabi26-clang"
+          export CC_aarch64_linux_android="$toolchain/aarch64-linux-android26-clang"
+          export CC_armv7_linux_androideabi="$toolchain/armv7a-linux-androideabi26-clang"
+          export AR_aarch64_linux_android="$toolchain/llvm-ar"
+          export AR_armv7_linux_androideabi="$toolchain/llvm-ar"
+          cargo build --manifest-path crates/vyn_bridge_frb/Cargo.toml --target aarch64-linux-android
+          cargo build --manifest-path crates/vyn_bridge_frb/Cargo.toml --target armv7-linux-androideabi
+          mkdir -p flutter_app/android/app/src/main/jniLibs/arm64-v8a \
+                   flutter_app/android/app/src/main/jniLibs/armeabi-v7a
+          cp crates/vyn_bridge_frb/target/aarch64-linux-android/debug/libvyn_bridge_frb.so \
+             flutter_app/android/app/src/main/jniLibs/arm64-v8a/libvyn_bridge_frb.so
+          cp crates/vyn_bridge_frb/target/armv7-linux-androideabi/debug/libvyn_bridge_frb.so \
+             flutter_app/android/app/src/main/jniLibs/armeabi-v7a/libvyn_bridge_frb.so
+      - name: Build and verify split debug APKs with linked Rust FFI
+        working-directory: flutter_app
+        run: |
+          set -euo pipefail
           flutter build apk --debug --split-per-abi --target-platform android-arm,android-arm64
+          unzip -l build/app/outputs/flutter-apk/app-arm64-v8a-debug.apk | grep 'lib/arm64-v8a/libvyn_bridge_frb.so'
+          unzip -l build/app/outputs/flutter-apk/app-armeabi-v7a-debug.apk | grep 'lib/armeabi-v7a/libvyn_bridge_frb.so'
+          echo "Verified libvyn_bridge_frb.so bundled inside both arm64-v8a and armeabi-v7a APKs"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: flutter-qa-debug-apks
           path: flutter_app/build/app/outputs/flutter-apk/*.apk
           retention-days: 7
           if-no-files-found: error
+
+  ios-build:
+    needs: flutter-bridge-ffi
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      IPHONEOS_DEPLOYMENT_TARGET: '17.0'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust with iOS arm64 target
+        run: |
+          rustup toolchain install "$VYN_RUST_TOOLCHAIN" --profile minimal --target aarch64-apple-ios
+          rustup default "$VYN_RUST_TOOLCHAIN"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Install FRB codegen
+        run: cargo install flutter_rust_bridge_codegen --version "$FRB_VERSION" --locked
+      - name: Generate FRB bindings & iOS host
+        working-directory: flutter_app
+        run: |
+          flutter create --platforms=ios --project-name vyn_flutter --org dev.ytmrs .
+          flutter pub get
+          flutter_rust_bridge_codegen generate
+          dart run build_runner build --delete-conflicting-outputs
+      - name: Cross-compile libvyn_bridge_frb.a for aarch64-apple-ios (iOS 17.0+)
+        run: |
+          set -euo pipefail
+          cargo build --manifest-path crates/vyn_bridge_frb/Cargo.toml --target aarch64-apple-ios
+          cp crates/vyn_bridge_frb/target/aarch64-apple-ios/debug/libvyn_bridge_frb.a \
+             flutter_app/ios/Runner/libvyn_bridge_frb.a
+      - name: Configure iOS QA host & link Rust staticlib
+        working-directory: flutter_app
+        run: python3 scripts/configure_platforms.py ios
+      - name: Build unsigned iOS app and verify linked Rust FFI symbols
+        working-directory: flutter_app
+        run: |
+          set -euo pipefail
+          flutter build ios --debug --no-codesign
+          runner="build/ios/iphoneos/Runner.app/Runner"
+          test -s "$runner"
+          xcrun lipo -archs "$runner" | grep -q 'arm64'
+          xcrun nm -gU "$runner" | grep -q 'frb_pde_ffi_dispatcher_primary'
+          echo "Verified iOS arm64 Runner.app links live FRB Rust FFI symbols"

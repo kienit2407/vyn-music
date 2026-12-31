@@ -40,6 +40,14 @@ pub struct FrbBridgeError {
     pub detail: String,
 }
 
+impl std::fmt::Display for FrbBridgeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.code, self.detail)
+    }
+}
+
+impl std::error::Error for FrbBridgeError {}
+
 impl From<BridgeError> for FrbBridgeError {
     fn from(err: BridgeError) -> Self {
         let code = match err.code {
