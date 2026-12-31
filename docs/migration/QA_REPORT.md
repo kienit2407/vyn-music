@@ -1155,3 +1155,37 @@ tests PASS). Real native OS microphone/fingerprint binding, native AirPlay/Chrom
 host SDK bridges, and live OAuth/self-hosted Jam/Link/Transfer/Last.fm/ListenBrainz endpoints
 remain **OPEN** for native device/release verification (never faked or claimed complete from
 headless tests).
+
+## [52] Phase 12B: Mobile Jam Removal (PO Scope Cut) & Rust Core Protocol Ports (`vyn_core` + `vyn_bridge`)
+
+Per Product Owner decision, **Jam (shared listening room) is removed from Vyn Mobile 1.1.0**
+so the mobile app requires zero self-hosted Cloudflare Worker/relay server (`vyn://jam` and `/jam`
+fall back safely to `/home`; `flutter_app/lib/features/jam/` removed). Simultaneously, the core
+open-source Rust protocol & DSP logic from legacy `src/` has been ported directly into
+`crates/vyn_core` (`#![forbid(unsafe_code)]`) and exposed via `crates/vyn_bridge::api`:
+
+- **`vyn_core::recognize`** (ported from `src/recognize/` — SongRec 0.8.2 GPL v3, zero paid API keys):
+  16 kHz mono PCM FFT fingerprinter (`Signature`), 24-bar FFT spectrum meter (`Meter`), and Shazam v5
+  identify request builder + response/cooldown parser (`shazam.rs`).
+- **`vyn_core::casting`** (ported from `src/airplay.rs` & `src/chromecast.rs`): pure-Rust mDNS TXT
+  discovery parsers (`_airplay._tcp`, `_raop._tcp`, `_googlecast._tcp`) and Chromecast CASTV2
+  `LOAD` media payload builder.
+- **`vyn_core::scrobble`** (ported from `src/lastfm.rs` & `src/listenbrainz.rs`): standard 50%/4-min
+  scrobble rule, Last.fm MD5 `api_sig` form builder reading `VYN_LASTFM_API_KEY` +
+  `VYN_LASTFM_API_SECRET` from env (zero hardcoded secrets), and ListenBrainz `playing_now`/`import`
+  JSON builders.
+- **`vyn_core::sponsorblock`** (ported from `src/sponsorblock.rs`): SHA-256 4-hex privacy-prefix
+  lookup URL + sorted skip-segment parser.
+- **`vyn_core::link_resolver`** (ported from `src/link.rs`): YouTube & YouTube Music URL parser
+  (`watch?v=`, `youtu.be/`, `playlist?list=`, `channel/`, `@handle`, `?t=` timestamps).
+- **`vyn_core::innertube`** (ported from `src/innertube.rs` + upstream `#1585`/`#1609` fixes):
+  `WEB_REMIX`/`ANDROID_MUSIC`/`IOS_MUSIC` client context builder, absurd server duration guard
+  (`<= 86,400s`), and exact-title search ranking boost.
+
+| Check | Result |
+|---|---|
+| `cargo test --manifest-path crates/vyn_core/Cargo.toml --lib` | **108/108 PASS** (+12 new Rust protocol/DSP tests) |
+| `cargo test --manifest-path crates/vyn_bridge/Cargo.toml --lib` | **PASS** (zero warnings, `#![forbid(unsafe_code)]`) |
+| `flutter analyze --no-pub` (all modified Flutter files) | **0 issues** |
+| `flutter test --no-pub` (full non-FFI suite) | **197/197 PASS** (Jam tests removed per PO cut; `vyn://jam` fallback verified) |
+| `python3 docs/migration/verify_phase0.py` | **21/21 PASS** |

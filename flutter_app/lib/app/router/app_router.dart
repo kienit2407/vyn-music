@@ -11,7 +11,6 @@ import '../../features/downloads/presentation/screens/cached_library_screen.dart
 import '../../features/downloads/presentation/screens/downloads_screen.dart';
 import '../../features/explore/presentation/screens/explore_screen.dart';
 import '../../features/home/presentation/screens/home_screen.dart';
-import '../../features/jam/presentation/screens/jam_screen.dart';
 import '../../features/library/presentation/screens/library_screen.dart';
 import '../../features/library/presentation/screens/local_library_screen.dart';
 import '../../features/library/presentation/screens/recap_screen.dart';
@@ -43,7 +42,6 @@ abstract final class AppRoutes {
   static const String audioDsp = '/audio';
   static const String queue = '/queue';
   static const String recognize = '/recognize';
-  static const String jam = '/jam';
   static const String link = '/link';
   static const String transfer = '/transfer';
   static const String settings = '/settings';
@@ -90,7 +88,6 @@ abstract final class AppRoutes {
         'audio' => audioDsp,
         'queue' => queue,
         'recognize' => recognize,
-        'jam' => jam,
         'link' => link,
         'transfer' => transfer,
         'settings' => settings,
@@ -119,7 +116,6 @@ abstract final class AppRoutes {
       audioDsp ||
       queue ||
       recognize ||
-      jam ||
       link ||
       transfer ||
       settings => path,
@@ -459,21 +455,6 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.home}) {
             },
             onOpenHistory: () =>
                 GoRouter.of(context).push(AppRoutes.libraryRecognized),
-          ),
-        ),
-      ),
-      GoRoute(
-        path: AppRoutes.jam,
-        pageBuilder: (context, state) => NoTransitionPage(
-          child: JamScreen(
-            onBack: () {
-              final router = GoRouter.of(context);
-              if (router.canPop()) {
-                router.pop();
-              } else {
-                router.go(AppRoutes.home);
-              }
-            },
           ),
         ),
       ),

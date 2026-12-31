@@ -608,3 +608,48 @@ pub fn import_portable_playlist(
     };
     Ok(PlaylistImportReportDto::from(report))
 }
+
+// ---------------------------------------------------------------------------
+// Advanced Services Bridge API (SongRec Recognition, Casting, Scrobble,
+// SponsorBlock, Link Resolver, InnerTube Guards)
+// ---------------------------------------------------------------------------
+
+/// Computes a SongRec 0.8.2 Shazam v5 identify request JSON from 16 kHz mono PCM samples.
+pub fn recognize_build_shazam_request(
+    samples_16khz: Vec<f32>,
+    now_epoch_ms: u64,
+) -> Result<vyn_core::recognize::ShazamIdentifyRequest, BridgeError> {
+    if samples_16khz.is_empty() {
+        return Err(BridgeError::invalid_argument(
+            "samples_16khz must not be empty",
+        ));
+    }
+    let sig = vyn_core::recognize::Signature::from_samples(&samples_16khz);
+    Ok(vyn_core::recognize::build_identify_request(
+        &sig,
+        now_epoch_ms,
+    ))
+}
+
+/// Computes 24-bar FFT spectrum levels for live recognition UI feedback.
+pub fn recognize_meter_bars(samples: Vec<f32>, sample_rate: u32) -> Option<Vec<f32>> {
+    vyn_core::recognize::Meter::default()
+        .bars(&samples, sample_rate)
+        .map(|arr| arr.to_vec())
+}
+
+/// Checks whether Last.fm API credentials (`VYN_LASTFM_API_KEY` + `VYN_LASTFM_API_SECRET`)
+/// are configured in the environment.
+pub fn lastfm_is_configured() -> bool {
+    vyn_core::scrobble::LastFmConfig::from_env().is_some()
+}
+
+/// Builds the privacy-preserving SponsorBlock SHA-256 prefix lookup URL.
+pub fn sponsorblock_lookup_url(video_id: String) -> String {
+    vyn_core::sponsorblock::build_skip_segments_url(&video_id)
+}
+
+/// Parses a YouTube / YouTube Music URL into a canonical [vyn_core::link_resolver::ParsedMediaLink].
+pub fn parse_media_link(raw_url: String) -> Option<vyn_core::link_resolver::ParsedMediaLink> {
+    vyn_core::link_resolver::parse_media_link(&raw_url)
+}
