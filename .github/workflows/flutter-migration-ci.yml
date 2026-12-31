@@ -56,15 +56,21 @@ jobs:
         with:
           channel: stable
           cache: true
-      - name: Cache FRB codegen binary
+      - name: Restore FRB codegen binary cache
         id: cache-frb
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ~/.cargo/bin/flutter_rust_bridge_codegen
           key: frb-codegen-${{ runner.os }}-${{ env.VYN_RUST_TOOLCHAIN }}-${{ env.FRB_VERSION }}
       - name: Install FRB codegen
         if: steps.cache-frb.outputs.cache-hit != 'true'
         run: cargo install flutter_rust_bridge_codegen --version "$FRB_VERSION" --locked
+      - name: Save FRB codegen binary cache
+        if: steps.cache-frb.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cargo/bin/flutter_rust_bridge_codegen
+          key: frb-codegen-${{ runner.os }}-${{ env.VYN_RUST_TOOLCHAIN }}-${{ env.FRB_VERSION }}
       - name: Create platform hosts and apply Vyn QA constraints
         working-directory: flutter_app
         run: |
@@ -132,15 +138,21 @@ jobs:
         run: |
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK missing}}"
           "${sdk}/cmdline-tools/latest/bin/sdkmanager" --install 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
-      - name: Cache FRB codegen binary
+      - name: Restore FRB codegen binary cache
         id: cache-frb
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ~/.cargo/bin/flutter_rust_bridge_codegen
           key: frb-codegen-${{ runner.os }}-${{ env.VYN_RUST_TOOLCHAIN }}-${{ env.FRB_VERSION }}
       - name: Install FRB codegen
         if: steps.cache-frb.outputs.cache-hit != 'true'
         run: cargo install flutter_rust_bridge_codegen --version "$FRB_VERSION" --locked
+      - name: Save FRB codegen binary cache
+        if: steps.cache-frb.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cargo/bin/flutter_rust_bridge_codegen
+          key: frb-codegen-${{ runner.os }}-${{ env.VYN_RUST_TOOLCHAIN }}-${{ env.FRB_VERSION }}
       - name: Generate FRB bindings & configure Android QA host
         working-directory: flutter_app
         run: |
@@ -211,15 +223,21 @@ jobs:
         with:
           channel: stable
           cache: true
-      - name: Cache FRB codegen binary
+      - name: Restore FRB codegen binary cache
         id: cache-frb
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ~/.cargo/bin/flutter_rust_bridge_codegen
           key: frb-codegen-${{ runner.os }}-${{ env.VYN_RUST_TOOLCHAIN }}-${{ env.FRB_VERSION }}
       - name: Install FRB codegen
         if: steps.cache-frb.outputs.cache-hit != 'true'
         run: cargo install flutter_rust_bridge_codegen --version "$FRB_VERSION" --locked
+      - name: Save FRB codegen binary cache
+        if: steps.cache-frb.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cargo/bin/flutter_rust_bridge_codegen
+          key: frb-codegen-${{ runner.os }}-${{ env.VYN_RUST_TOOLCHAIN }}-${{ env.FRB_VERSION }}
       - name: Generate FRB bindings & iOS host
         working-directory: flutter_app
         run: |
@@ -234,7 +252,14 @@ jobs:
           cargo build --manifest-path crates/vyn_bridge_frb/Cargo.toml --target aarch64-apple-ios
           cp crates/vyn_bridge_frb/target/aarch64-apple-ios/debug/libvyn_bridge_frb.a \
              flutter_app/ios/Runner/libvyn_bridge_frb.a
-          xcrun nm -gU flutter_app/ios/Runner/libvyn_bridge_frb.a | grep -E 'pde_ffi_dispatcher_primary|get_rust_content_hash' | head -n 5
+          xcrun nm -gU flutter_app/ios/Runner/libvyn_bridge_frb.a > "$RUNNER_TEMP/ios-a-syms.txt"
+          if ! grep -m 5 -E 'pde_ffi_dispatcher_primary|get_rust_content_hash' "$RUNNER_TEMP/ios-a-syms.txt"; then
+            echo "::error::Expected FRB symbols not found in libvyn_bridge_frb.a"
+            grep -m 10 -i 'frb' "$RUNNER_TEMP/ios-a-syms.txt" | while IFS= read -r l; do
+              printf '::error::%s\n' "$l"
+            done
+            exit 1
+          fi
       - name: Configure iOS QA host & link Rust staticlib
         working-directory: flutter_app
         run: python3 scripts/configure_platforms.py ios
@@ -261,12 +286,14 @@ jobs:
           archs="$(xcrun lipo -archs "$runner")"
           echo "Runner archs: $archs"
           echo "$archs" | grep -q 'arm64'
-          if ! xcrun nm -gU "$runner" | grep -E 'pde_ffi_dispatcher_primary|get_rust_content_hash'; then
+          xcrun nm -gU "$runner" > "$RUNNER_TEMP/ios-runner-syms.txt"
+          if ! grep -m 5 -E 'pde_ffi_dispatcher_primary|get_rust_content_hash' "$RUNNER_TEMP/ios-runner-syms.txt"; then
             echo "::error::FRB dispatcher symbols missing from Runner binary; sample symbols from Runner:"
-            xcrun nm -gU "$runner" 2>&1 | grep -E 'frb|vyn_bridge' | head -n 10 | while IFS= read -r l; do
+            grep -m 10 -E 'frb|vyn_bridge' "$RUNNER_TEMP/ios-runner-syms.txt" | while IFS= read -r l; do
               printf '::error::%s\n' "$l"
             done
             exit 1
           fi
-          xcrun vtool -show-build "$runner" | grep -q 'minos 17.0'
+          xcrun vtool -show-build "$runner" > "$RUNNER_TEMP/ios-vtool.txt"
+          grep -q 'minos 17.0' "$RUNNER_TEMP/ios-vtool.txt"
           echo "Verified iOS 17.0+ arm64 Runner.app links live FRB Rust FFI symbols"
