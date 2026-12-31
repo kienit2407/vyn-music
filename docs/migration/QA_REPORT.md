@@ -315,3 +315,55 @@ Actual pinned Cargo results on macOS ARM64 (`rustc 1.100.1`, `--offline --locked
 
 **Gate status:** `[10]` storage review gate **CLOSED**. Production activation,
 Phase 1 native/performance baseline, and Phase 2D playback-owner gates remain OPEN.
+
+## [12] Phase 2D: Headless single-owner Playback Engine & Actor Runtime
+
+Added `crates/vyn_core::playback` (`types.rs`, `engine.rs`, `actor.rs`, `mod.rs`)
+with `#![forbid(unsafe_code)]`, zero GUI/network imports, and zero new crate
+dependencies (`Cargo.lock` unchanged). Legacy egui playback (`src/ui/playback.rs`)
+remains untouched as behavioral reference per `GOVERNANCE_ADDENDUM.md`.
+
+Key invariants implemented and independently verified across three audit rounds
+(12 review defects + 3 hardening items caught and resolved before commit):
+
+- **Single owner & concurrency:** dedicated `vyn-playback-owner` thread with
+  bounded command channel (`PlaybackHandle::send` returns `QueueFull` /
+  `OwnerClosed`), `try_spawn`, `CloseOnDrop` panic guard, and `Drop` on
+  `SubscriberSlot` so blocked receivers never hang on unwind.
+- **Starvation-free backpressure:** `EventSubscription` delivers initial
+  `PlaybackSnapshot` + `QueueSnapshot`, coalesces transient `Progress` ticks
+  under pressure, preserves atomic multi-event steps, and guarantees
+  `ResyncRequired { revision }` delivery even if the stream goes quiet.
+- **Idempotency & fencing:** `cmd_id` deduplication (only recorded on success so
+  transient errors retry cleanly), `expected_revision` preconditions, strict
+  `generation` + `audio_loaded_generation` + `PlaybackState` fencing on
+  `Started`/`Position`/`Ended`/`Failed`, once-per-seek `PendingSeek` token
+  fencing on `SeekFinished`, EOF strictly once per generation, and `track_epoch`
+  + `artwork_revision` gating.
+- **Lifecycle & persistence:** idempotent `Initialize` / `RestoreSession` (late
+  restore never clobbers live playback; restore never auto-starts audio),
+  `Background`/`LockScreen`/`UiDetached` preserve active playback & MediaSession
+  controls, nested `AudioInterruptionBegan` + explicit `Pause` honor user intent,
+  `AndroidRecentsSwiped` stops loaded audio, fences stale callbacks, emits stop
+  event unconditionally, and persists `mobile_closed`, and idempotent `shutdown()`
+  persists dirty progress via `AtomicStore`, shuts down audio, emits
+  `ShutdownComplete` even on save error, and joins the owner thread.
+- **Music/Video & Queue:** `SetMediaVariant` validates `has_video()`, clamps
+  shifted position, and drops stale paused streams; `Queue::remove_current`
+  removes the active row cleanly and resets `Idle` + fences artwork when last.
+
+Actual pinned Cargo results on macOS ARM64 (`rustc 1.100.1`, `--offline --locked`, zero warnings):
+
+| Check | Result |
+|---|---|
+| Default core (unit + 8 model + 14 playback_owner + 5 queue + 5 session) | **126/126** (94 + 8 + 14 + 5 + 5) |
+| Explicit `mobile-queue` policy (unit + 8 model + 15 playback_owner + 6 queue + 5 session) | **129/129** (95 + 8 + 15 + 6 + 5) |
+| Current portable source baseline (`run_source_baseline.py --current`) | **69/69** |
+| Phase 0 source/doc verifier (`verify_phase0.py`) | **21/21** |
+| `cargo fmt --all -- --check` | PASS |
+| Independent concurrency & invariants review | **PASS** (after fixing all findings) |
+
+**Gate status:** Headless playback owner logic & actor lifecycle **CLOSED**.
+Next gate (`[13]`): real local authorized audio file decode into an observed PCM
+sink (seek / pause / resume / EOF timing) per `BRIDGE_CONTRACT.md` Step 3.
+Phase 1 native/device/performance baseline remains OPEN.

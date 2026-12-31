@@ -159,7 +159,7 @@ impl Picked {
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Repeat {
     Off,
     All,
@@ -1193,6 +1193,26 @@ impl Queue {
             self.index = Some(cur - 1);
         }
         Some(self.left(before))
+    }
+
+    /// Remove the currently selected row (e.g. explicit host RemoveTrack on active item).
+    /// Advances `index` to the next entry if one exists, or clears `index` when at the end.
+    pub fn remove_current(&mut self) -> bool {
+        let Some(i) = self.index.filter(|&i| i < self.entries.len()) else {
+            return false;
+        };
+        self.picks_removed(i);
+        self.entries.remove(i);
+        if self.entries.is_empty() {
+            self.index = None;
+            self.fill = None;
+            self.clear_shuffle();
+        } else if i < self.entries.len() {
+            self.index = Some(i);
+        } else {
+            self.index = None;
+        }
+        true
     }
 
     /// Take the songs `rows` name out, the one playing staying (and unpicked): the queue
