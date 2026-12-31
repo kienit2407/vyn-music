@@ -6,6 +6,8 @@ import '../../design_system/design_system.dart';
 import '../../features/discovery/presentation/screens/album_detail_screen.dart';
 import '../../features/discovery/presentation/screens/artist_detail_screen.dart';
 import '../../features/discovery/presentation/screens/playlist_detail_screen.dart';
+import '../../features/downloads/presentation/screens/cached_library_screen.dart';
+import '../../features/downloads/presentation/screens/downloads_screen.dart';
 import '../../features/explore/presentation/screens/explore_screen.dart';
 import '../../features/home/presentation/screens/home_screen.dart';
 import '../../features/library/presentation/screens/library_screen.dart';
@@ -23,6 +25,8 @@ abstract final class AppRoutes {
   static const String explore = '/explore';
   static const String search = '/search';
   static const String library = '/library';
+  static const String libraryDownloads = '/library/downloads';
+  static const String libraryCached = '/library/cached';
   static const String nowPlaying = '/now-playing';
   static const String queue = '/queue';
   static const String settings = '/settings';
@@ -45,11 +49,20 @@ abstract final class AppRoutes {
           segments.isNotEmpty) {
         return '/${uri.host}/${Uri.encodeComponent(segments.first)}';
       }
+      if (uri.host == 'library' && segments.isNotEmpty) {
+        return switch (segments.first) {
+          'downloads' => libraryDownloads,
+          'cached' => libraryCached,
+          _ => library,
+        };
+      }
       return switch (uri.host) {
         'home' => home,
         'explore' => explore,
         'search' => search,
         'library' => library,
+        'downloads' => libraryDownloads,
+        'cached' => libraryCached,
         'now-playing' => nowPlaying,
         'queue' => queue,
         'settings' => settings,
@@ -65,8 +78,15 @@ abstract final class AppRoutes {
       return '/${pathSegs.first}/${Uri.encodeComponent(pathSegs[1])}';
     }
     return switch (path) {
-      home || explore || search || library || nowPlaying || queue || settings =>
-        path,
+      home ||
+      explore ||
+      search ||
+      library ||
+      libraryDownloads ||
+      libraryCached ||
+      nowPlaying ||
+      queue ||
+      settings => path,
       _ => home,
     };
   }
@@ -195,6 +215,10 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.home}) {
                         GoRouter.of(context).push(AppRoutes.artist(id)),
                     onOpenPlaylist: (id) =>
                         GoRouter.of(context).push(AppRoutes.playlist(id)),
+                    onOpenDownloads: () =>
+                        GoRouter.of(context).push(AppRoutes.libraryDownloads),
+                    onOpenCached: () =>
+                        GoRouter.of(context).push(AppRoutes.libraryCached),
                   ),
                 ),
               ),
@@ -296,6 +320,38 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.home}) {
             ),
           );
         },
+      ),
+      GoRoute(
+        path: AppRoutes.libraryDownloads,
+        pageBuilder: (context, state) => NoTransitionPage(
+          child: DownloadsScreen(
+            onBack: () {
+              final router = GoRouter.of(context);
+              if (router.canPop()) {
+                router.pop();
+              } else {
+                router.go(AppRoutes.library);
+              }
+            },
+            onOpenCached: () =>
+                GoRouter.of(context).push(AppRoutes.libraryCached),
+          ),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.libraryCached,
+        pageBuilder: (context, state) => NoTransitionPage(
+          child: CachedLibraryScreen(
+            onBack: () {
+              final router = GoRouter.of(context);
+              if (router.canPop()) {
+                router.pop();
+              } else {
+                router.go(AppRoutes.library);
+              }
+            },
+          ),
+        ),
       ),
       GoRoute(
         path: AppRoutes.settings,

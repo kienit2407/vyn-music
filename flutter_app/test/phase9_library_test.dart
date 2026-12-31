@@ -481,22 +481,22 @@ vyn://track/vyn_local_01
         await tester.pumpAndSettle();
 
         // Signed-out Account state is honest.
-        await tester.tap(find.byKey(const Key('library-scope-account')));
-        await tester.pumpAndSettle();
+        await tapVisible(tester, find.byKey(const Key('library-scope-account')));
         expect(
           find.byKey(const Key('library-account-signed-out')),
           findsOneWidget,
         );
-        await tester.tap(
-          find.byKey(const Key('library-switch-to-device-cta')),
-        );
-        await tester.pumpAndSettle();
-
-        // Opening a Library playlist pushes PlaylistDetailScreen without 404.
         await tapVisible(
           tester,
-          find.byKey(const Key('library-playlist-card-pl_midnight_focus')),
+          find.byKey(const Key('library-switch-to-device-cta')),
         );
+
+        // Opening a Library playlist pushes PlaylistDetailScreen without 404.
+        await tester.drag(
+          find.byKey(const Key('library-scroll-view')),
+          const Offset(0, -180),
+        );
+        await tester.pumpAndSettle();
         await tapVisible(tester, find.text('Midnight Focus'));
         expect(find.byKey(const Key('screen-playlist-detail')), findsOneWidget);
         expect(find.byKey(const Key('playlist-detail-not-found')), findsNothing);
