@@ -232,6 +232,27 @@ class PlaybackActionsController extends StateNotifier<PlaybackActionState> {
     return ack;
   }
 
+  /// Starts [tracks] and explicitly enables balanced Shuffle (never disables
+  /// shuffle if it was already active on the playback owner).
+  Future<CommandAckEntity?> playTrackListShuffled(
+    List<TrackEntity> tracks,
+  ) async {
+    final playAck = await playTrackList(tracks);
+    if (playAck == null || playAck.status != CommandAckStatus.accepted) {
+      return playAck;
+    }
+    final seed = state.shuffleSeed;
+    final shuffleAck = await _run(
+      () => _setShuffleMode(MobileShuffleMode.balanced, seed: seed),
+    );
+    if (shuffleAck != null &&
+        shuffleAck.status == CommandAckStatus.accepted &&
+        mounted) {
+      state = state.copyWith(shuffleSeed: seed + 1);
+    }
+    return shuffleAck;
+  }
+
   /// Reorders a track in the Rust-owned queue with optimistic revision check.
   Future<CommandAckEntity?> reorderTrack({
     required int from,

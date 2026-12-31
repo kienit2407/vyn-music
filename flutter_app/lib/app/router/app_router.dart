@@ -3,6 +3,9 @@ import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../design_system/design_system.dart';
+import '../../features/discovery/presentation/screens/album_detail_screen.dart';
+import '../../features/discovery/presentation/screens/artist_detail_screen.dart';
+import '../../features/discovery/presentation/screens/playlist_detail_screen.dart';
 import '../../features/explore/presentation/screens/explore_screen.dart';
 import '../../features/home/presentation/screens/home_screen.dart';
 import '../../features/lyrics/presentation/widgets/karaoke_lyrics_pane.dart';
@@ -22,10 +25,25 @@ abstract final class AppRoutes {
   static const String nowPlaying = '/now-playing';
   static const String queue = '/queue';
   static const String settings = '/settings';
+  static const String albumPath = '/album/:id';
+  static const String artistPath = '/artist/:id';
+  static const String playlistPath = '/playlist/:id';
 
-  /// Normalizes incoming `vyn://home|explore|search|library` deep-link URIs to router paths.
+  static String album(String id) => '/album/${Uri.encodeComponent(id)}';
+  static String artist(String id) => '/artist/${Uri.encodeComponent(id)}';
+  static String playlist(String id) => '/playlist/${Uri.encodeComponent(id)}';
+
+  /// Normalizes incoming `vyn://home|explore|search|library|album/<id>|artist/<id>|playlist/<id>`
+  /// deep-link URIs to canonical router paths.
   static String normalizeDeepLink(Uri uri) {
     if (uri.scheme == 'vyn') {
+      final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+      if ((uri.host == 'album' ||
+              uri.host == 'artist' ||
+              uri.host == 'playlist') &&
+          segments.isNotEmpty) {
+        return '/${uri.host}/${Uri.encodeComponent(segments.first)}';
+      }
       return switch (uri.host) {
         'home' => home,
         'explore' => explore,
@@ -38,6 +56,13 @@ abstract final class AppRoutes {
       };
     }
     final path = uri.path;
+    final pathSegs = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+    if (pathSegs.length == 2 &&
+        (pathSegs.first == 'album' ||
+            pathSegs.first == 'artist' ||
+            pathSegs.first == 'playlist')) {
+      return '/${pathSegs.first}/${Uri.encodeComponent(pathSegs[1])}';
+    }
     return switch (path) {
       home || explore || search || library || nowPlaying || queue || settings =>
         path,
@@ -129,8 +154,13 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.home}) {
             routes: [
               GoRoute(
                 path: AppRoutes.explore,
-                pageBuilder: (context, state) => const NoTransitionPage(
-                  child: ExploreScreen(),
+                pageBuilder: (context, state) => NoTransitionPage(
+                  child: ExploreScreen(
+                    onOpenAlbum: (id) =>
+                        GoRouter.of(context).push(AppRoutes.album(id)),
+                    onOpenPlaylist: (id) =>
+                        GoRouter.of(context).push(AppRoutes.playlist(id)),
+                  ),
                 ),
               ),
             ],
@@ -139,8 +169,15 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.home}) {
             routes: [
               GoRoute(
                 path: AppRoutes.search,
-                pageBuilder: (context, state) => const NoTransitionPage(
-                  child: SearchScreen(),
+                pageBuilder: (context, state) => NoTransitionPage(
+                  child: SearchScreen(
+                    onOpenAlbum: (id) =>
+                        GoRouter.of(context).push(AppRoutes.album(id)),
+                    onOpenArtist: (id) =>
+                        GoRouter.of(context).push(AppRoutes.artist(id)),
+                    onOpenPlaylist: (id) =>
+                        GoRouter.of(context).push(AppRoutes.playlist(id)),
+                  ),
                 ),
               ),
             ],
@@ -193,6 +230,69 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.home}) {
             },
           ),
         ),
+      ),
+      GoRoute(
+        path: AppRoutes.albumPath,
+        pageBuilder: (context, state) {
+          final id = state.pathParameters['id'] ?? '';
+          return NoTransitionPage(
+            child: AlbumDetailScreen(
+              albumId: id,
+              onBack: () {
+                final router = GoRouter.of(context);
+                if (router.canPop()) {
+                  router.pop();
+                } else {
+                  router.go(AppRoutes.home);
+                }
+              },
+              onOpenArtist: (artistId) =>
+                  GoRouter.of(context).push(AppRoutes.artist(artistId)),
+            ),
+          );
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.artistPath,
+        pageBuilder: (context, state) {
+          final id = state.pathParameters['id'] ?? '';
+          return NoTransitionPage(
+            child: ArtistDetailScreen(
+              artistId: id,
+              onBack: () {
+                final router = GoRouter.of(context);
+                if (router.canPop()) {
+                  router.pop();
+                } else {
+                  router.go(AppRoutes.home);
+                }
+              },
+              onOpenAlbum: (albumId) =>
+                  GoRouter.of(context).push(AppRoutes.album(albumId)),
+              onOpenArtist: (artistId) =>
+                  GoRouter.of(context).push(AppRoutes.artist(artistId)),
+            ),
+          );
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.playlistPath,
+        pageBuilder: (context, state) {
+          final id = state.pathParameters['id'] ?? '';
+          return NoTransitionPage(
+            child: PlaylistDetailScreen(
+              playlistId: id,
+              onBack: () {
+                final router = GoRouter.of(context);
+                if (router.canPop()) {
+                  router.pop();
+                } else {
+                  router.go(AppRoutes.home);
+                }
+              },
+            ),
+          );
+        },
       ),
       GoRoute(
         path: AppRoutes.settings,

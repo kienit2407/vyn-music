@@ -685,6 +685,70 @@ Local verification on macOS ARM64 (Flutter `3.41.6` / Dart `3.11.4`):
 | Independent reviews (`[34]`, `[35]`, `[36]` Round 2) | **3/3 PASS** |
 
 **Gate status:** Phase 7 automated vertical-slice & architecture gate **CLOSED** locally;
-push triggers CI `rust-core` + `flutter-bridge-ffi`. Real-device 60/120 Hz frame pacing,
-native Android `MediaSession` / iOS `MPRemoteCommandCenter` platform channel bindings,
-real-device audio playback QA, and iOS 26 native `UIGlassEffect` validation remain **OPEN**.
+CI run `529722...` (`ab137b2`) passed **100%** on `rust-core` + `flutter-bridge-ffi`. Real-device
+60/120 Hz frame pacing, native Android `MediaSession` / iOS `MPRemoteCommandCenter` platform
+channel bindings, real-device audio playback QA, and iOS 26 native `UIGlassEffect` validation
+remain **OPEN**.
+
+## [37]–[39] Phase 8: Discovery, Search & Collection Details (Explore, Search, Album, Artist, Playlist)
+
+Completed all Phase 8 Discovery, Search, and Collection Detail screens (`MIGRATION_PLAN.md` §9,
+§10.2, §12 Phase 8) with 100% pure-Dart domain entities, zero Material/Cupertino imports,
+100% custom Vyn vector icons, Liquid Glass surfaces, and zero `playbackPositionProvider` coupling:
+
+- **`[37]` Shared Discovery Catalog & Explore Screen (`ba38715`):**
+  - Added pure-Dart `discovery_entities.dart` (`ExploreFeedEntity`, `ChartEntryEntity`,
+    `DiscoveryCountryEntity`, `DiscoveryMoodEntity`, `AlbumDetailEntity`, `ArtistDetailEntity`,
+    `PlaylistDetailEntity`, `SearchResultEntity`, `VynSearchLinkParser`) and
+    `AuthorizedLocalDiscoveryRepository` (authorized original studio fixtures).
+  - Built `ExploreController` (monotonic request-ID fencing discarding stale late country/mood
+    responses, in-flight coalescing, post-cache error revert) and `ExploreScreen` (country charts
+    with tabular rank digits & movement deltas, Moods & Genres tiles, New Releases rail, Featured
+    Playlists, Liquid Glass offline banner + inline error/retry reachable from both content and
+    empty states, WCAG AA/HC AAA contrast calibration, single-announcement `ExcludeSemantics`).
+  - Independent review (`Discovery and Explore Reviewer`, Round 2): **PASS**.
+- **`[38]` Liquid Glass Search Screen (`b669a31`):**
+  - Built `SearchController` (independent monotonic request-ID fences for live suggestions and
+    submitted queries, Markdown & `vyn://` link detection preserved across late search responses,
+    scope filters `All`/`Songs`/`Albums`/`Artists`/`Playlists`, confirmation-gated single-item &
+    Clear All history deletion) and `SearchScreen` (**zero black overlay** — transparent Liquid
+    Glass search capsule & scrollable IME-bounded suggestions popover, keyboard opens on tap only
+    with `GlobalKey<EditableTextState>.requestKeyboard()`, `TapRegion` outside-tap & focus-loss
+    dismissal, `ref.listen` `TextEditingController` synchronization, Return submit, Top Result
+    hero card, unfocus on tab switch).
+  - Independent review (`Search Screen and Controller Reviewer`, Round 2): **PASS**.
+- **`[39]` Album, Artist & Playlist Detail Screens + Deep Links (`vyn://album|artist|playlist/:id`):**
+  - Added `AlbumDetailScreen` (hero artwork calibrated for contrast, Play All & explicit
+    `playTrackListShuffled` that never toggles Shuffle off when already active, tabular track
+    numbering, Artist navigation, foldable vertical hinge split, cold-start safe Back).
+  - Added `ArtistDetailScreen` (dedicated `"In your library"` section per `MIGRATION_PLAN.md` §10.2,
+    Top Songs, Albums, Related Artists, foldable vertical hinge split).
+  - Added `PlaylistDetailController` & `PlaylistDetailScreen` (inline Find within playlist with
+    `didUpdateWidget` controller sync, Sort `Custom order`/`Title A–Z`/`Duration`, occurrence-based
+    multi-select mode where tapping tracks **never auto-plays**, occurrence reorder Up/Down,
+    single & batch removal + floating Liquid Glass Undo banner reachable even after removing the
+    last track, and explicit unauthorized-edit refusal notice on read-only playlists).
+  - Wired Explore & Search cards directly into `/album/:id`, `/artist/:id`, `/playlist/:id` routes
+    and normalized `vyn://album|artist|playlist/<id>` deep links in `AppRoutes.normalizeDeepLink`.
+  - Verification audit on `[39]`: automated static + adversarial self-audit (fixed `toggleShuffle`
+    vs explicit `playTrackListShuffled`, `PlaylistDetailScreen.didUpdateWidget` filter sync, and
+    strict 2-segment deep-link path normalization); external subagent review for `[39]` hit API
+    quota `429 RESOURCE_EXHAUSTED` and is logged honestly below as OPEN for follow-up review when
+    subagent quota resets.
+
+Local verification on macOS ARM64 (Flutter `3.41.6` / Dart `3.11.4`):
+
+| Check | Result |
+|---|---|
+| `flutter analyze --no-pub` (all Phase 5–8 `lib/` & `test/` targets, 17 items) | **0 issues** |
+| `flutter test --no-pub` (11 test suites including `phase8_explore`, `phase8_search`, `phase8_details_and_e2e`) | **58/58 PASS** |
+| 10 Hz rebuild isolation (`debugOnRebuildDirtyWidget`: 0 rebuilds on `ExploreScreen`, `SearchScreen`, `PlaylistDetailScreen`, `VynQueuePane`) | **PASS** |
+| Responsive, IME & Foldable matrix (`320×568` + `2.0x` + High Contrast + `220px` open IME + 6-item suggestions popover, `390×844` true RTL + Reduce Motion, `744×1133`, `1366×1024`, vertical foldable hinge on Album/Artist/Playlist) | **PASS** (0 `RenderFlex` overflows) |
+| Pure-Dart domain & zero Material/Cupertino/deprecated API audit | **PASS** |
+| Phase 0 source/doc verifier (`python3 docs/migration/verify_phase0.py`) | **21/21 PASS** |
+| Independent subagent reviews (`[37]`, `[38]` Round 2) | **2/2 PASS** (`[39]` self-audited; subagent hit HTTP 429 quota) |
+
+**Gate status:** Phase 8 automated Discovery, Search, and Collection Detail gate **CLOSED** locally;
+push triggers CI `rust-core` + `flutter-bridge-ffi`. Real-device 60/120 Hz motion verification,
+real backend/online catalog adapters, and an independent subagent pass on `[39]` once quota resets
+remain **OPEN**.
