@@ -418,3 +418,88 @@ actor runtime, and real local WAV decode into an observed PCM sink all pass with
 independent review and zero GUI/network dependencies).
 Phase 1 native/device/performance baseline, Phase 3 upstream parity, and Phase 4+
 Flutter/FRB/CI host integration remain OPEN.
+
+## [14] Phase 3A: Radio keep-current, multipage shuffle fill & provenance parity
+
+Added `vyn_core::playback::radio`, exposed canonical `Queue::radio_snapshot()`
+unconditionally, fixed intra-batch dedup + hidden filtering in `Queue::add_radio`,
+wired `PlayTracksFilling`/`AppendFillPage`/`StartRadio`/`ApplyRadio`/`FailRadio`
+into `PlaybackEngine`, and added 5 integration tests in
+`crates/vyn_core/tests/upstream_queue_radio.rs`. Passed 2-round independent
+review (5 high + 4 medium findings resolved before commit).
+
+| Check | Result |
+|---|---|
+| Default core | **137/137** |
+| Explicit `mobile-queue` policy | **140/140** |
+| Current portable source baseline (`run_source_baseline.py --current`) | **69/69** |
+| Phase 0 source/doc verifier (`verify_phase0.py`) | **21/21** |
+| Independent review (`Radio & Multipage Shuffle Reviewer`) | **PASS** |
+
+## [15] Phase 3B: A–B repeat loop & Sleep Timer with real WAV parity tests
+
+Added `vyn_core::playback::ab_loop`, integrated `AbLoop` and `SleepTimer`
+(`AtMonotonicMs` and `EndOfTrack`) into `PlaybackEngine`, and added 4 tests in
+`crates/vyn_core/tests/upstream_playback_controls.rs` (including real 4s
+synthetic WAV A–B looping and `EndOfTrack` sleep parking). Passed 2-round
+independent review (6 defects resolved before commit).
+
+| Check | Result |
+|---|---|
+| Default core | **142/142** |
+| Explicit `mobile-queue` policy | **145/145** |
+| Current portable source baseline (`run_source_baseline.py --current`) | **69/69** |
+| Phase 0 source/doc verifier (`verify_phase0.py`) | **21/21** |
+| Independent review (`A-B Loop & Sleep Timer Reviewer`) | **PASS** |
+
+## [16] Phase 3C: Timed Lyrics engine, LRC / Enhanced-LRC parser & provider preferences
+
+Added `vyn_core::lyrics` (20 upstream providers, O(log n) `cursor_at`, bounded
+LRC and `<mm:ss.xx>` Enhanced-LRC word-timing parser with 4 MiB OOM cap and
+O(N) bracket scanning, BCP-47 `language_base` non-translation rules, per-track
+offset normalization, and `musixmatch-richsync` compatibility) plus 4 tests in
+`crates/vyn_core/tests/upstream_lyrics.rs`. Passed 2-round independent review
+(8 blocking + 3 minor findings resolved before commit).
+
+| Check | Result |
+|---|---|
+| Default core | **146/146** |
+| Explicit `mobile-queue` policy | **149/149** |
+| Current portable source baseline (`run_source_baseline.py --current`) | **69/69** |
+| Phase 0 source/doc verifier (`verify_phase0.py`) | **21/21** |
+| Independent review (`Lyrics Engine & LRC Parser Reviewer`) | **PASS** |
+
+## [17] Phase 3D: Per-track/per-output Sound Profiles & Portable Playlist IO
+
+Added `vyn_core::sound_profile` (bounded 10-band EQ, tempo/vibe presets, reverb,
+Bauer crossfeed/mono/constant-power balance, night mode, loudness normalization,
+legacy 3-field `mobile-song-sound.json` compatibility, mid-track Speaker ⇄
+Bluetooth output-route switching, atomic versioned persistence) and
+`vyn_core::playlist_io` (portable metadata-only export/import for RFC 4180
+streaming CSV with UTF-8 BOM & spreadsheet formula guard, bounded streaming
+JSON, M3U8, and XXE/O(N)-safe Apple XML plist stripping private paths,
+credentials, and sensitive query/fragment tokens without network access) plus 4
+comprehensive adversarial test suites in
+`crates/vyn_core/tests/upstream_sound_and_playlist.rs`. Zero new crate
+dependencies (`Cargo.lock` unchanged), `#![forbid(unsafe_code)]`, zero warnings.
+
+Passed 3-round independent adversarial security & parity review (7 Round-1
+blocking DoS/parser/state defects + 2 Round-2 UTF-8 byte-boundary slicing
+regressions caught and resolved with adversarial regression tests).
+
+Actual pinned Cargo results on macOS ARM64 (`rustc 1.100.1`, `--offline --locked`, zero warnings):
+
+| Check | Result |
+|---|---|
+| Default core (96 unit + 5 local_audio + 8 model + 14 playback_owner + 5 queue + 5 session + 4 lyrics + 4 controls + 5 radio + 4 sound/playlist) | **150/150** |
+| Explicit `mobile-queue` policy (97 unit + 5 local_audio + 8 model + 15 playback_owner + 6 queue + 5 session + 4 lyrics + 4 controls + 5 radio + 4 sound/playlist) | **153/153** |
+| Current portable source baseline (`run_source_baseline.py --current`) | **69/69** |
+| Phase 0 source/doc verifier (`verify_phase0.py`) | **21/21** |
+| `cargo fmt --all -- --check` | PASS |
+| Independent adversarial security & parity review (`Sound Profile & Playlist IO Security Reviewer`) | **PASS** |
+
+**Phase 3 Gate Status:** **CLOSED for headless Rust Core (`vyn_core`)** — all
+planned Phase 3 core parity engines (`[14]`–`[17]`) pass automated host tests
+and independent adversarial reviews with zero GUI/network dependencies.
+Phase 1 native/device/performance baseline, real mobile DSP/audio-route hooks,
+and Phase 4+ Flutter/FRB/CI host integration remain **OPEN**.
