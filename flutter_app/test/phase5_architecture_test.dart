@@ -451,10 +451,21 @@ void main() {
         expect(find.byKey(const Key('tab-home')), findsOneWidget);
         expect(gw.lifecycleSignals, [AppLifecycleSignal.uiAttached]);
 
-        // Mutate Home tab stateful counter -> switch Explore -> Search -> Library -> Home.
-        await tester.tap(find.byKey(const Key('tab-home-counter')));
-        await tester.pump();
-        expect(find.text('state: 1'), findsOneWidget);
+        // Mutate real Home tab mood chip state -> switch Explore -> Search -> Library -> Home.
+        await tester.tap(find.byKey(const Key('home-chip-focus')));
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<Semantics>(
+                find.descendant(
+                  of: find.byKey(const Key('home-chip-focus')),
+                  matching: find.byType(Semantics),
+                ).first,
+              )
+              .properties
+              .selected,
+          isTrue,
+        );
 
         await tester.tap(find.byKey(const Key('nav-explore')));
         await tester.pumpAndSettle();
@@ -470,7 +481,18 @@ void main() {
 
         await tester.tap(find.byKey(const Key('nav-home')));
         await tester.pumpAndSettle();
-        expect(find.text('state: 1'), findsOneWidget);
+        expect(
+          tester
+              .widget<Semantics>(
+                find.descendant(
+                  of: find.byKey(const Key('home-chip-focus')),
+                  matching: find.byType(Semantics),
+                ).first,
+              )
+              .properties
+              .selected,
+          isTrue,
+        );
 
         // Flutter 3.x emits inactive -> hidden -> paused -> hidden -> inactive -> resumed.
         // Deduplication must emit ONLY ONE background signal and ONE foreground signal.

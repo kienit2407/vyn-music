@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../design_system/design_system.dart';
+import '../../features/home/presentation/screens/home_screen.dart';
 import '../../features/player/domain/entities/playback_state.dart';
 import '../providers/core_providers.dart';
 
@@ -115,13 +116,7 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.home}) {
               GoRoute(
                 path: AppRoutes.home,
                 pageBuilder: (context, state) => const NoTransitionPage(
-                  child: _VynTabShellView(
-                    tabKey: Key('tab-home'),
-                    counterKey: Key('tab-home-counter'),
-                    title: 'Home',
-                    subtitle: 'Discovery and listening shelves load in Phase 7.',
-                    iconId: VynIconId.house,
-                  ),
+                  child: HomeScreen(),
                 ),
               ),
             ],
@@ -740,7 +735,7 @@ class _VynMiniPlayerBar extends ConsumerWidget {
             semanticLabel: isPlaying ? 'Pause' : 'Play',
             borderRadius: 999.0,
             onPressed: () {
-              // Phase 7 binds live playback commands via PlayerRepository use cases.
+              ref.read(playbackActionsProvider.notifier).togglePlayPause();
             },
             child: VynAnimatedIcon(
               kind: VynAnimatedIconKind.playPause,
@@ -892,13 +887,12 @@ class _VynSecondaryQueuePane extends ConsumerWidget {
   }
 }
 
-class _VynTabShellView extends StatefulWidget {
+class _VynTabShellView extends StatelessWidget {
   const _VynTabShellView({
     required this.tabKey,
     required this.title,
     required this.subtitle,
     required this.iconId,
-    this.counterKey,
     this.standalone = false,
   });
 
@@ -906,15 +900,7 @@ class _VynTabShellView extends StatefulWidget {
   final String title;
   final String subtitle;
   final VynIconId iconId;
-  final Key? counterKey;
   final bool standalone;
-
-  @override
-  State<_VynTabShellView> createState() => _VynTabShellViewState();
-}
-
-class _VynTabShellViewState extends State<_VynTabShellView> {
-  int _visits = 0;
 
   @override
   Widget build(BuildContext context) {
@@ -922,7 +908,7 @@ class _VynTabShellViewState extends State<_VynTabShellView> {
     final body = LayoutBuilder(
       builder: (context, constraints) {
         final layoutClass = VynLayoutClass.fromWidth(constraints.maxWidth);
-        final theme = widget.standalone
+        final theme = standalone
             ? parentTheme.withTabletMetrics(layoutClass.isTablet)
             : parentTheme;
         return ColoredBox(
@@ -944,7 +930,7 @@ class _VynTabShellViewState extends State<_VynTabShellView> {
                     Row(
                       children: [
                         VynIcon.id(
-                          widget.iconId,
+                          iconId,
                           variant: VynIconVariant.selected,
                           size: 24.0,
                           color: theme.colors.accent,
@@ -953,8 +939,8 @@ class _VynTabShellViewState extends State<_VynTabShellView> {
                         const SizedBox(width: 10),
                         Expanded(
                           child: Text(
-                            widget.title,
-                            key: widget.tabKey,
+                            title,
+                            key: tabKey,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: theme.typography.pageTitle,
@@ -964,39 +950,9 @@ class _VynTabShellViewState extends State<_VynTabShellView> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      widget.subtitle,
+                      subtitle,
                       style: theme.typography.bodySmall,
                     ),
-                    if (widget.counterKey != null) ...[
-                      const SizedBox(height: 16),
-                      VynPressable(
-                        key: widget.counterKey,
-                        semanticLabel: 'Increment branch state counter',
-                        borderRadius: theme.radii.card.clamp(8.0, 16.0),
-                        onPressed: () => setState(() => _visits++),
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: theme.colors.surface,
-                            borderRadius: BorderRadius.circular(
-                              theme.radii.card.clamp(8.0, 16.0),
-                            ),
-                            border: Border.all(color: theme.colors.divider),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 10,
-                            ),
-                            child: Text(
-                              'state: $_visits',
-                              style: theme.typography.timestamp.copyWith(
-                                color: theme.colors.textPrimary,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
                   ],
                 ),
               ),
@@ -1006,7 +962,7 @@ class _VynTabShellViewState extends State<_VynTabShellView> {
       },
     );
 
-    if (!widget.standalone) return body;
+    if (!standalone) return body;
     return ColoredBox(
       color: parentTheme.colors.background,
       child: SafeArea(child: body),
