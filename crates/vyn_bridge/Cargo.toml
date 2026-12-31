@@ -1,0 +1,13 @@
+[package]
+name = "vyn_bridge"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[dependencies]
+vyn_core = { path = "../vyn_core", features = ["mobile-queue"] }
+serde = { version = "1.0.229", features = ["derive"] }
+
+[dev-dependencies]
+uuid = { version = "1.27", features = ["v4"] }
