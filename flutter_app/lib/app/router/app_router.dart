@@ -10,6 +10,7 @@ import '../../features/player/presentation/screens/now_playing_screen.dart';
 import '../../features/player/presentation/widgets/vyn_expandable_player_host.dart';
 import '../../features/player/presentation/widgets/vyn_mini_player.dart';
 import '../../features/queue/presentation/widgets/vyn_queue_pane.dart';
+import '../../features/search/presentation/screens/search_screen.dart';
 
 /// Canonical Vyn route paths matching `mobile/AndroidManifest.xml` (`vyn://` deep links)
 /// and `MIGRATION_PLAN.md` §3.2.
@@ -139,12 +140,7 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.home}) {
               GoRoute(
                 path: AppRoutes.search,
                 pageBuilder: (context, state) => const NoTransitionPage(
-                  child: _VynTabShellView(
-                    tabKey: Key('tab-search'),
-                    title: 'Search',
-                    subtitle: 'Find tracks, albums, artists, or recognize music.',
-                    iconId: VynIconId.search,
-                  ),
+                  child: SearchScreen(),
                 ),
               ),
             ],
@@ -242,6 +238,9 @@ class _VynAppShellScaffoldState extends State<_VynAppShellScaffold> {
   bool _queuePaneExpanded = true;
 
   void _selectBranch(int index) {
+    if (index != widget.navigationShell.currentIndex) {
+      FocusManager.instance.primaryFocus?.unfocus();
+    }
     widget.navigationShell.goBranch(
       index,
       initialLocation: index == widget.navigationShell.currentIndex,

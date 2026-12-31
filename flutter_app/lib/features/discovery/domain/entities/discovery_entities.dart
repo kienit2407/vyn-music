@@ -385,6 +385,58 @@ class DetectedSearchLinkEntity {
   int get hashCode => Object.hash(kind, targetId, label, rawUrl);
 }
 
+/// Pure-Dart parser for Markdown `[Label](vyn://...)` and bare `vyn://...` links.
+abstract final class VynSearchLinkParser {
+  static final RegExp _markdownLinkRegex = RegExp(
+    r'\[([^\]]+)\]\((vyn://[a-zA-Z0-9_\-/]+)\)',
+  );
+  static final RegExp _rawVynLinkRegex = RegExp(
+    r'(vyn://(track|album|artist|playlist)/([a-zA-Z0-9_\-]+))',
+  );
+
+  static DetectedSearchLinkEntity? parse(
+    String rawQuery, {
+    String Function(DetectedLinkKind kind, String id)? labelResolver,
+  }) {
+    final trimmed = rawQuery.trim();
+    if (trimmed.isEmpty) return null;
+
+    String? labelOverride;
+    var urlCandidate = trimmed;
+    final mdMatch = _markdownLinkRegex.firstMatch(trimmed);
+    if (mdMatch != null) {
+      labelOverride = mdMatch.group(1)?.trim();
+      urlCandidate = mdMatch.group(2) ?? trimmed;
+    }
+
+    final uriMatch = _rawVynLinkRegex.firstMatch(urlCandidate);
+    if (uriMatch == null) return null;
+
+    final rawUrl = uriMatch.group(1)!;
+    final host = uriMatch.group(2)!;
+    final targetId = uriMatch.group(3)!;
+    final kind = switch (host) {
+      'track' => DetectedLinkKind.track,
+      'album' => DetectedLinkKind.album,
+      'artist' => DetectedLinkKind.artist,
+      'playlist' => DetectedLinkKind.playlist,
+      _ => null,
+    };
+    if (kind == null) return null;
+
+    final resolvedLabel =
+        (labelOverride != null && labelOverride.isNotEmpty)
+        ? labelOverride
+        : (labelResolver?.call(kind, targetId) ?? 'Open ${kind.name} $targetId');
+    return DetectedSearchLinkEntity(
+      kind: kind,
+      targetId: targetId,
+      label: resolvedLabel,
+      rawUrl: rawUrl,
+    );
+  }
+}
+
 /// Top Result hero entity in Search (`MIGRATION_PLAN.md` §10.2).
 sealed class SearchTopResultEntity {
   const SearchTopResultEntity();
