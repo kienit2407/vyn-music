@@ -558,6 +558,71 @@ Local verification on macOS ARM64 (Flutter `3.41.6` / Dart `3.11.4`):
 | Independent review (Round 2) | **PASS** |
 
 **Gate status:** Phase 5 architecture, state isolation, routing, and lifecycle **CLOSED** locally;
-live CI verification (`rust-core` + `flutter-bridge-ffi` with consolidated 2-crate `vyn_bridge`)
-runs on push. Real-device audio/UI QA and iOS unsigned Runner symbol check remain OPEN until
-Phase 6+ / `workflow_dispatch` iOS verification.
+CI run `52960640933` (`dc0eabd`, adding `rust_features: [frb]` to `flutter_rust_bridge.yaml` and
+`check-cfg = ['cfg(frb_expand)']` to `crates/vyn_bridge/Cargo.toml`) passed **100%** on both
+`rust-core` and `flutter-bridge-ffi` (FRB 2.13.0 codegen + Freezed + real host `libvyn_bridge.so` +
+Dart analyze + live WAV FFI tests + Phase 5 tests).
+
+## [31]–[33] Phase 6: Vyn Design System (Tokens, 30 Presets, 5 Fonts, 65 Custom Icons, Glass, Motion & Responsive Shell)
+
+Implemented `flutter_app/lib/design_system/` applying both `frontend-design` and `impeccable`
+craft guidelines (Operate + Experience modes, zero Material/Cupertino/Lucide/third-party icons,
+`uses-material-design: false`):
+
+- **`[31]` Theme Tokens, 30 Lossless Presets & 5 Original Fonts:**
+  - Bundled all 30 preset JSONs (`flutter_app/assets/themes/presets/`) and all 5 original text
+    font families (20 TTFs + 5 `LICENSE-*.txt`, excluding `lucide.ttf`) verified byte-identical to
+    root `assets/`.
+  - `VynThemePreset` / `VynPresetRegistry` parse all 30 presets defensively in canonical order
+    (`ytm-rs` #0, `classic` #1, rest alphabetical) with deep value equality and 100% lossless
+    `rawJson` export round-tripping.
+  - `VynColorTokens` enforces exact WCAG 2.1 contrast (`>= 4.5:1` standard, `>= 7.0:1` High
+    Contrast, `>= 3.2:1` faint, `>= 3.1:1` accent) across **all 5 surfaces** (`background`,
+    `surface`, `surfaceElevated`, `menuSurface`, and effective `alphaBlend(glassTint, background)`),
+    with exact opaque `alpha == 1.0` fallback on Reduced Transparency / High Contrast.
+  - `VynTypographyTokens` matches `RESPONSIVE_SPEC.md` phone vs tablet base sizes (`29/31`,
+    `22/23`, `16/16.5`, `14/14.5`, `12/12.5`, `15.5/15.5`), tabular timestamps, and unwrapping
+    non-accumulating `VynTextScalePolicy` preserving OS `>= 2.0x` accessibility scaling.
+  - Passed 2-round independent review (`Design System Theme Reviewer`: 3 blocking + 5 minor fixed ->
+    **PASS**; independent 50,400-case WCAG simulation: **0 failures**).
+- **`[32]` 65 Custom First-Party Vyn Vector Icons:**
+  - Implemented `VynIconId` (exact 65/65 match with `docs/migration/ICON_INVENTORY.md`: 55 core
+    controls + 10 settings icons), `VynIconData`, `VynIconRegistry` (cached 24×24 optical paths),
+    `VynIcon` (`16/20/24/32` optical stroke calibration, theme `iconScale`/`iconAlpha`, non-double-dimmed
+    disabled WCAG contrast, RTL directional mirroring, semantic labels/selected/enabled flags),
+    and `VynAnimatedIcon` (seamless Play⇄Pause collinear polygon morph, Heart/Shuffle/Repeat/Expand
+    transitions, mid-flight Reduce Motion settlement via `didChangeDependencies`).
+  - Non-color-only active distinction verified on Shuffle, Repeat, Repeat One, Heart, and acoustic
+    `vyn.mic-vocal`.
+  - Passed 2-round independent review (`Custom Vector Icon System Reviewer`: 5 blocking + minor
+    geometry/lifecycle items fixed -> **PASS**).
+- **`[33]` Liquid Glass, Motion Tokens, Responsive/Foldable Primitives & Upgraded App Shell:**
+  - `VynGlassSurface` (`ClipRRect` + `BackdropFilter(TileMode.clamp)` with composited full-surface
+    `glassTint` + top-edge specular sheen, `_VynGlassBackdropScope` nested-blur guard guaranteeing
+    at most 1 `BackdropFilter` per surface, automatic opaque fallback on Reduced Transparency /
+    High Contrast / `chrome.glass <= 0`, zero black overlay on Search).
+  - `VynMotionTokens` / `VynMotion` (13 timing tokens aligned to `MOTION_SPEC.md`, honoring OS
+    `disableAnimations` + `VynTheme.reduceMotion` + `animationSpeed`) and `VynPressable` (44pt
+    iOS/macOS, 48dp Android touch target, keyboard focus ring + Enter/Space activation, zero input
+    blocking).
+  - `VynLayoutClass` (`<360`, `360–479`, `480–599`, `600–839`, `840–1199`, `>=1200`),
+    `VynHingeGeometry` (SafeArea-origin local translation + vertical/horizontal foldable hinge
+    partitioning safe in LTR & RTL), and upgraded `VynApp` + `_VynAppShellScaffold` preserving
+    all Phase 5 Riverpod isolation, deep-link, and lifecycle contracts.
+  - Passed 2-round independent review (`Glass Motion Responsive Shell Reviewer`: 5 blocking +
+    minor items fixed -> **PASS**).
+
+Local verification on macOS ARM64 (Flutter `3.41.6` / Dart `3.11.4`):
+
+| Check | Result |
+|---|---|
+| `flutter analyze --no-pub` (all Phase 5 & Phase 6 `lib/` & `test/` targets) | **0 issues** |
+| `flutter test` (`core_smoke`, `phase5_architecture`, `design_system_theme`, `design_system_icons`, `design_system_shell_matrix`) | **35/35 PASS** |
+| Responsive matrix (`320×568` + `2.0x` + long Vietnamese title, `390×844` true RTL, `744×1133` rail + tablet type, `1366×1024` sidebar + collapsible Queue pane LTR/RTL, asymmetric foldable vertical hinge + SafeArea cutout LTR/RTL, horizontal tabletop fold, High Contrast / Reduced Transparency / Reduce Motion) | **PASS** (automated widget tests; 0 `RenderFlex` overflows) |
+| Phase 0 source/doc verifier (`python3 docs/migration/verify_phase0.py`) | **21/21 PASS** |
+| Independent reviews (`[31]`, `[32]`, `[33]` Round 2) | **3/3 PASS** |
+
+**Gate status:** Phase 6 Vyn Design System automated & architectural gate **CLOSED** locally;
+push triggers CI `rust-core` + `flutter-bridge-ffi`. Real-device 60/120 Hz frame pacing,
+iOS 26 native `UIGlassEffect` platform-view validation, physical foldable hinge QA, and
+Phase 7+ feature screens remain **OPEN**.
