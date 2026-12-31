@@ -8,17 +8,18 @@ use crate::model::Track;
 use crate::queue::{Queue, QueueFill, QueueList, RadioSnapshot, Repeat};
 use crate::session::{RestoreDisposition, Session};
 
+use super::ab_loop::{AB_LOOP_COOLDOWN_MS, AbLoop, loop_latest_ms};
 use super::radio::{RadioNotice, RadioQueueDecision};
-
 use super::types::{
     AppLifecycleEvent, AudioCallback, AudioOutput, Clock, Command, CommandAck, CommandEnvelope,
     CoreEvent, MediaVariant, OwnerLifecycle, PlaybackError, PlaybackSnapshot, PlaybackState,
-    QueueItemView, QueueSnapshot, RejectReason, SessionPersistence,
+    QueueItemView, QueueSnapshot, RejectReason, SessionPersistence, SleepTimer,
 };
 
 const MAX_SEEN_CMD_IDS: usize = 256;
 const MIN_RATE: f32 = 0.25;
 const MAX_RATE: f32 = 4.0;
+const MAX_CROSSFADE_MS: u64 = 15_000;
 const SEEK_TIMEOUT_MS: u64 = 8_000;
 
 #[derive(Clone, Copy, Debug)]
@@ -62,6 +63,10 @@ pub struct PlaybackEngine<C: Clock, A: AudioOutput, S: SessionPersistence> {
     listened_at: u64,
     rate: f32,
     volume: f32,
+    crossfade_ms: u64,
+    ab_loop: Option<AbLoop>,
+    ab_last_seek_mono_ms: Option<u64>,
+    sleep_timer: SleepTimer,
     artwork_revision: u64,
     artwork_ref: Option<String>,
     ui_attached: bool,
@@ -100,6 +105,10 @@ impl<C: Clock, A: AudioOutput, S: SessionPersistence> PlaybackEngine<C, A, S> {
             listened_at: 0,
             rate: 1.0,
             volume: 0.8,
+            crossfade_ms: 0,
+            ab_loop: None,
+            ab_last_seek_mono_ms: None,
+            sleep_timer: SleepTimer::Off,
             artwork_revision: 0,
             artwork_ref: None,
             ui_attached: true,
@@ -164,6 +173,8 @@ impl<C: Clock, A: AudioOutput, S: SessionPersistence> PlaybackEngine<C, A, S> {
             volume: self.volume,
             repeat: self.queue.repeat,
             shuffled: self.queue.shuffled(),
+            ab_loop: self.active_ab_loop().cloned(),
+            sleep_timer: self.sleep_timer,
             artwork_revision: self.artwork_revision,
             artwork_ref: self.artwork_ref.clone(),
             ui_attached: self.ui_attached,
@@ -293,6 +304,18 @@ impl<C: Clock, A: AudioOutput, S: SessionPersistence> PlaybackEngine<C, A, S> {
             }
             Command::SetVolume { volume } => self.cmd_set_volume(volume, &mut events),
             Command::SetRate { rate } => self.cmd_set_rate(rate, &mut events),
+            Command::SetCrossfadeMs { crossfade_ms } => {
+                self.cmd_set_crossfade_ms(crossfade_ms, &mut events)
+            }
+            Command::SetAbLoopStart { position_ms } => {
+                self.cmd_set_ab_loop_start(position_ms, &mut events)
+            }
+            Command::SetAbLoopEnd { position_ms } => {
+                self.cmd_set_ab_loop_end(position_ms, &mut events)
+            }
+            Command::ClearAbLoop => self.cmd_clear_ab_loop(&mut events),
+            Command::SetSleepTimer { timer } => self.cmd_set_sleep_timer(timer, &mut events),
+            Command::Tick => self.cmd_tick(&mut events),
             Command::SetMediaVariant {
                 variant,
                 alternate_track,
@@ -340,6 +363,9 @@ impl<C: Clock, A: AudioOutput, S: SessionPersistence> PlaybackEngine<C, A, S> {
         self.lifecycle = OwnerLifecycle::Closing;
         self.pending_seek = None;
         self.pending_radio = None;
+        self.ab_loop = None;
+        self.ab_last_seek_mono_ms = None;
+        self.sleep_timer = SleepTimer::Off;
         self.was_playing_before_interruption = false;
 
         let persist_result = self.persist_current_session();
@@ -963,6 +989,8 @@ impl<C: Clock, A: AudioOutput, S: SessionPersistence> PlaybackEngine<C, A, S> {
             self.stop_loaded_audio_and_fence();
             self.queue.fill = None;
             self.pending_radio = None;
+            self.ab_loop = None;
+            self.ab_last_seek_mono_ms = None;
             self.track_epoch = self.track_epoch.wrapping_add(1);
             self.artwork_revision = 0;
             self.artwork_ref = None;
@@ -1056,6 +1084,212 @@ impl<C: Clock, A: AudioOutput, S: SessionPersistence> PlaybackEngine<C, A, S> {
         Ok(())
     }
 
+    fn cmd_set_crossfade_ms(
+        &mut self,
+        crossfade_ms: u64,
+        events: &mut Vec<CoreEvent>,
+    ) -> Result<(), RejectReason> {
+        self.crossfade_ms = crossfade_ms.min(MAX_CROSSFADE_MS);
+        self.bump_revision();
+        events.push(CoreEvent::Playback(self.playback_snapshot()));
+        Ok(())
+    }
+
+    fn heard_track_id(&self) -> Option<&str> {
+        self.playing_as
+            .as_ref()
+            .or_else(|| self.queue.current())
+            .map(|t| t.id.as_str())
+    }
+
+    fn active_ab_loop(&self) -> Option<&AbLoop> {
+        let heard = self.heard_track_id()?;
+        self.ab_loop.as_ref().filter(|l| l.track_id == heard)
+    }
+
+    fn active_ab_stretch(&self) -> Option<(u64, u64)> {
+        let l = self.active_ab_loop()?;
+        let latest = loop_latest_ms(self.duration_ms, self.rate, self.crossfade_ms);
+        l.active_stretch(latest)
+    }
+
+    fn cmd_set_ab_loop_start(
+        &mut self,
+        position_ms: u64,
+        events: &mut Vec<CoreEvent>,
+    ) -> Result<(), RejectReason> {
+        let Some(heard_id) = self.heard_track_id().map(str::to_owned) else {
+            return Err(RejectReason::EmptyQueue);
+        };
+        let clamped = if self.duration_ms > 0 {
+            position_ms.min(self.duration_ms)
+        } else {
+            position_ms
+        };
+        let prev_loop = self.ab_loop.clone();
+        let entry = match &mut self.ab_loop {
+            Some(existing) if existing.track_id == heard_id => existing,
+            slot => slot.insert(AbLoop::new(heard_id)),
+        };
+        entry.set_start(clamped);
+        let start = entry.start_ms;
+        if let Err(err) = self.cmd_seek(start, events) {
+            self.ab_loop = prev_loop;
+            return Err(err);
+        }
+        self.ab_last_seek_mono_ms = Some(self.clock.now_monotonic_ms());
+        Ok(())
+    }
+
+    fn cmd_set_ab_loop_end(
+        &mut self,
+        position_ms: u64,
+        events: &mut Vec<CoreEvent>,
+    ) -> Result<(), RejectReason> {
+        let Some(heard_id) = self.heard_track_id().map(str::to_owned) else {
+            return Err(RejectReason::EmptyQueue);
+        };
+        let latest = loop_latest_ms(self.duration_ms, self.rate, self.crossfade_ms);
+        let prev_loop = self.ab_loop.clone();
+        let changed = {
+            let entry = match &mut self.ab_loop {
+                Some(existing) if existing.track_id == heard_id => existing,
+                slot => slot.insert(AbLoop::new(heard_id)),
+            };
+            entry.set_end(position_ms, latest)
+        };
+        if !changed {
+            self.ab_loop = prev_loop;
+            return Err(RejectReason::InvalidArgument);
+        }
+        let now = self.clock.now_monotonic_ms();
+        let cur_pos = self.effective_position_ms(now);
+        if let Some((start, end)) = self.active_ab_stretch()
+            && cur_pos >= end
+        {
+            if let Err(err) = self.cmd_seek(start, events) {
+                self.ab_loop = prev_loop;
+                return Err(err);
+            }
+            self.ab_last_seek_mono_ms = Some(now);
+            return Ok(());
+        }
+        self.bump_revision();
+        events.push(CoreEvent::Playback(self.playback_snapshot()));
+        Ok(())
+    }
+
+    fn cmd_clear_ab_loop(&mut self, events: &mut Vec<CoreEvent>) -> Result<(), RejectReason> {
+        if self.ab_loop.is_none() {
+            return Ok(());
+        }
+        self.ab_loop = None;
+        self.ab_last_seek_mono_ms = None;
+        self.bump_revision();
+        events.push(CoreEvent::Playback(self.playback_snapshot()));
+        Ok(())
+    }
+
+    fn cmd_set_sleep_timer(
+        &mut self,
+        timer: SleepTimer,
+        events: &mut Vec<CoreEvent>,
+    ) -> Result<(), RejectReason> {
+        let prev = self.sleep_timer;
+        self.sleep_timer = timer;
+        match self.check_sleep_deadline(events) {
+            Ok(true) => return Ok(()),
+            Ok(false) => {}
+            Err(err) => {
+                self.sleep_timer = prev;
+                return Err(err);
+            }
+        }
+        self.bump_revision();
+        events.push(CoreEvent::Playback(self.playback_snapshot()));
+        Ok(())
+    }
+
+    fn cmd_tick(&mut self, events: &mut Vec<CoreEvent>) -> Result<(), RejectReason> {
+        let _ = self.check_sleep_deadline(events)?;
+        Ok(())
+    }
+
+    /// Fire `SleepTimer::AtMonotonicMs` if its deadline has elapsed.
+    /// Returns `Ok(true)` if the timer fired and emitted its updated snapshot.
+    /// Restores the armed timer if `audio.pause` fails so subsequent ticks retry cleanly.
+    fn check_sleep_deadline(&mut self, events: &mut Vec<CoreEvent>) -> Result<bool, RejectReason> {
+        let SleepTimer::AtMonotonicMs(deadline) = self.sleep_timer else {
+            return Ok(false);
+        };
+        if self.clock.now_monotonic_ms() < deadline {
+            return Ok(false);
+        }
+        let prev_timer = self.sleep_timer;
+        self.sleep_timer = SleepTimer::Off;
+        if matches!(
+            self.state,
+            PlaybackState::Playing | PlaybackState::Buffering
+        ) {
+            if let Err(err) = self.cmd_pause(true, events) {
+                self.sleep_timer = prev_timer;
+                return Err(err);
+            }
+        } else {
+            // Clear interruption resume intent so an expired sleep timer never auto-resumes.
+            self.was_playing_before_interruption = false;
+            self.bump_revision();
+            events.push(CoreEvent::Playback(self.playback_snapshot()));
+        }
+        Ok(true)
+    }
+
+    /// Sleep timer reached at song end (`EndOfTrack` or elapsed `AtMonotonicMs`):
+    /// clear timer, advance or stay on Repeat::One, and park paused at 0ms without starting audio.
+    fn finish_sleep_at_song_end(
+        &mut self,
+        events: &mut Vec<CoreEvent>,
+    ) -> Result<(), RejectReason> {
+        self.sleep_timer = SleepTimer::Off;
+        self.ab_loop = None;
+        self.ab_last_seek_mono_ms = None;
+        self.pending_radio = None;
+        self.was_playing_before_interruption = false;
+        self.stop_loaded_audio_and_fence();
+        self.pending_seek = None;
+        let advanced =
+            !self.queue.repeats_one(&self.hidden) && self.queue.advance_past(&self.hidden);
+        if !advanced {
+            // Never leave fill.ran_out waiting while asleep.
+            self.queue.started();
+        }
+        if advanced {
+            self.playing_as = None;
+            self.variant = MediaVariant::Music;
+        }
+        if let Some(track) = self.queue.current().cloned() {
+            if advanced {
+                self.track_epoch = self.track_epoch.wrapping_add(1);
+                self.artwork_revision = 0;
+                self.artwork_ref = None;
+                self.duration_ms = track.duration.map(|d| u64::from(d) * 1000).unwrap_or(0);
+            }
+            self.position_ms = 0;
+            self.state = PlaybackState::Paused;
+        } else {
+            self.playing_as = None;
+            self.variant = MediaVariant::Music;
+            self.state = PlaybackState::Idle;
+            self.position_ms = 0;
+            self.duration_ms = 0;
+        }
+        self.session_dirty = true;
+        self.bump_revision();
+        events.push(CoreEvent::Queue(self.queue_snapshot()));
+        events.push(CoreEvent::Playback(self.playback_snapshot()));
+        Ok(())
+    }
+
     fn cmd_set_media_variant(
         &mut self,
         variant: MediaVariant,
@@ -1098,6 +1332,9 @@ impl<C: Clock, A: AudioOutput, S: SessionPersistence> PlaybackEngine<C, A, S> {
             self.state,
             PlaybackState::Playing | PlaybackState::Buffering
         );
+        // Song/Video variants have independent timing: clear any active A-B loop on swap.
+        self.ab_loop = None;
+        self.ab_last_seek_mono_ms = None;
         self.variant = variant;
         self.playing_as = alternate_track;
 
@@ -1173,6 +1410,9 @@ impl<C: Clock, A: AudioOutput, S: SessionPersistence> PlaybackEngine<C, A, S> {
                 self.was_playing_before_interruption = false;
                 self.queue.fill = None;
                 self.pending_radio = None;
+                self.sleep_timer = SleepTimer::Off;
+                self.ab_loop = None;
+                self.ab_last_seek_mono_ms = None;
                 self.stop_loaded_audio_and_fence();
                 self.pending_seek = None;
                 if matches!(
@@ -1248,6 +1488,24 @@ impl<C: Clock, A: AudioOutput, S: SessionPersistence> PlaybackEngine<C, A, S> {
                     self.position_ms = position_ms;
                     self.session_dirty = true;
                 }
+                if self.check_sleep_deadline(events)? {
+                    return Ok(());
+                }
+                // Check active A-B loop end boundary with 500ms loop-seek cooldown.
+                let cooldown_clear = self
+                    .ab_last_seek_mono_ms
+                    .is_none_or(|t| now.saturating_sub(t) >= AB_LOOP_COOLDOWN_MS);
+                if self.state == PlaybackState::Playing
+                    && self.pending_seek_active(now).is_none()
+                    && cooldown_clear
+                    && let Some((start, end)) = self.active_ab_stretch()
+                    && position_ms >= end
+                {
+                    if self.cmd_seek(start, events).is_ok() {
+                        self.ab_last_seek_mono_ms = Some(now);
+                        return Ok(());
+                    }
+                }
                 events.push(CoreEvent::Progress {
                     revision: self.revision,
                     generation,
@@ -1296,6 +1554,18 @@ impl<C: Clock, A: AudioOutput, S: SessionPersistence> PlaybackEngine<C, A, S> {
                 self.eof_handled_generation = Some(generation);
                 self.pending_seek = None;
 
+                let sleep_due = matches!(self.sleep_timer, SleepTimer::EndOfTrack)
+                    || matches!(
+                        self.sleep_timer,
+                        SleepTimer::AtMonotonicMs(d) if self.clock.now_monotonic_ms() >= d
+                    );
+                if sleep_due {
+                    return self.finish_sleep_at_song_end(events);
+                }
+                if let Some((start, _end)) = self.active_ab_stretch() {
+                    self.ab_last_seek_mono_ms = Some(self.clock.now_monotonic_ms());
+                    return self.start_current_track(start, false, events);
+                }
                 if self.queue.repeats_one(&self.hidden) {
                     return self.start_current_track(0, false, events);
                 }
@@ -1376,6 +1646,8 @@ impl<C: Clock, A: AudioOutput, S: SessionPersistence> PlaybackEngine<C, A, S> {
             self.track_epoch = self.track_epoch.wrapping_add(1);
             self.artwork_revision = 0;
             self.artwork_ref = None;
+            self.ab_loop = None;
+            self.ab_last_seek_mono_ms = None;
         }
         self.pending_seek = None;
         self.pending_radio = None;

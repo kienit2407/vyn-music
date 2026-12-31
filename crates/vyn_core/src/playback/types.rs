@@ -7,6 +7,8 @@ use crate::queue::{QueueList, Repeat};
 use crate::session::Session;
 use crate::storage::{CommitOutcome, StorageError};
 
+use super::ab_loop::AbLoop;
+
 #[cfg(feature = "mobile-queue")]
 use crate::queue::MobileShuffle;
 
@@ -94,6 +96,17 @@ pub trait AudioOutput: Send + 'static {
 pub trait SessionPersistence: Send + 'static {
     fn load_session(&self) -> Result<Option<Session>, StorageError>;
     fn save_session(&mut self, session: &Session) -> Result<CommitOutcome, StorageError>;
+}
+
+/// Active sleep timer mode owned by the playback engine (never depends on UI repaints).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum SleepTimer {
+    #[default]
+    Off,
+    /// Pause when `Clock::now_monotonic_ms()` reaches or passes this timestamp.
+    AtMonotonicMs(u64),
+    /// Park paused at 0ms when the current track finishes.
+    EndOfTrack,
 }
 
 /// Active media presentation mode under one playback owner and audio clock.
@@ -222,6 +235,26 @@ pub enum Command {
     SetRate {
         rate: f32,
     },
+    /// Set crossfade overlap in milliseconds (`0..=15_000`), used for A-B loop end clamping.
+    SetCrossfadeMs {
+        crossfade_ms: u64,
+    },
+    /// Set A-B loop start (in ms) on the currently heard track and seek to it.
+    SetAbLoopStart {
+        position_ms: u64,
+    },
+    /// Set A-B loop end (in ms) on the currently heard track (clamped for crossfade/rate).
+    SetAbLoopEnd {
+        position_ms: u64,
+    },
+    /// Clear any active A-B loop on the current track.
+    ClearAbLoop,
+    /// Configure or cancel the sleep timer.
+    SetSleepTimer {
+        timer: SleepTimer,
+    },
+    /// Evaluate monotonic timers (e.g., `SleepTimer::AtMonotonicMs`) independently of audio ticks.
+    Tick,
     /// Switch between Music and an authorized, verified Video variant for the current track.
     SetMediaVariant {
         variant: MediaVariant,
@@ -358,6 +391,8 @@ pub struct PlaybackSnapshot {
     pub volume: f32,
     pub repeat: Repeat,
     pub shuffled: bool,
+    pub ab_loop: Option<AbLoop>,
+    pub sleep_timer: SleepTimer,
     pub artwork_revision: u64,
     pub artwork_ref: Option<String>,
     pub ui_attached: bool,
