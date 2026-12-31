@@ -204,6 +204,7 @@ class _ThemesSettingsPaneState extends ConsumerState<ThemesSettingsPane> {
                           final ok = await controller.deleteCustomTheme(
                             active.id,
                           );
+                          if (!mounted) return;
                           if (ok) _importController.clear();
                         },
                       ),

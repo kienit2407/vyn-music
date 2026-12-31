@@ -1021,6 +1021,7 @@ Local verification on macOS ARM64 (Flutter `3.41.6` / Dart `3.11.4`):
 | Responsive, High Contrast, RTL, Reduce Motion & foldable hinge matrix across Themes/Appearance/App Icon | **PASS** (0 overflows, 0 exceptions) |
 | 10 Hz rebuild isolation on the Themes pane (`debugOnRebuildDirtyWidget`, 20 ticks) | **0 rebuilds** |
 | Phase 0 source/doc verifier (`python3 docs/migration/verify_phase0.py`) | **21/21 PASS** |
+| Independent subagent review (Qwen4-35B, 2 rounds: scoped ThemeLibrary round → full pane/bridge round) | **PASS** (1 blocking found & fixed: missing `mounted` guard after `await deleteCustomTheme` before `_importController.clear()`; `VynPressable` selected semantics, bridge status mapping, and lossless round trip verified) |
 
 **Gate status:** Phase 11B Themes/Appearance/App Icon automated gate **CLOSED** locally. Real device
 icon switching (needs a physical launcher host), theme marketplace sync, and persisted appearance
