@@ -200,40 +200,39 @@ class _VynSeekBarState extends ConsumerState<VynSeekBar> {
             );
           },
         ),
-        if (durationMs >= 0)
-          LayoutBuilder(
-            builder: (context, constraints) {
-              if (constraints.maxWidth < 56) {
-                return const SizedBox.shrink();
-              }
-              return Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Flexible(
-                    child: Text(
-                      formatVynTimestampMs(displayPositionMs),
-                      key: const Key('now-playing-elapsed'),
-                      maxLines: 1,
-                      softWrap: false,
-                      overflow: TextOverflow.fade,
-                      style: theme.typography.timestamp,
-                    ),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            if (constraints.maxWidth < 56) {
+              return const SizedBox.shrink();
+            }
+            return Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Flexible(
+                  child: Text(
+                    formatVynTimestampMs(displayPositionMs),
+                    key: const Key('now-playing-elapsed'),
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.fade,
+                    style: theme.typography.timestamp,
                   ),
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: Text(
-                      formatVynTimestampMs(durationMs),
-                      key: const Key('now-playing-duration'),
-                      maxLines: 1,
-                      softWrap: false,
-                      overflow: TextOverflow.fade,
-                      style: theme.typography.timestamp,
-                    ),
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    formatVynTimestampMs(durationMs),
+                    key: const Key('now-playing-duration'),
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.fade,
+                    style: theme.typography.timestamp,
                   ),
-                ],
-              );
-            },
-          ),
+                ),
+              ],
+            );
+          },
+        ),
       ],
     );
   }

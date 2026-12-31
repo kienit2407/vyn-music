@@ -1,14 +1,14 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../design_system/design_system.dart';
 import '../../features/home/presentation/screens/home_screen.dart';
+import '../../features/lyrics/presentation/widgets/karaoke_lyrics_pane.dart';
 import '../../features/player/presentation/screens/now_playing_screen.dart';
 import '../../features/player/presentation/widgets/vyn_expandable_player_host.dart';
 import '../../features/player/presentation/widgets/vyn_mini_player.dart';
-import '../providers/core_providers.dart';
+import '../../features/queue/presentation/widgets/vyn_queue_pane.dart';
 
 /// Canonical Vyn route paths matching `mobile/AndroidManifest.xml` (`vyn://` deep links)
 /// and `MIGRATION_PLAN.md` §3.2.
@@ -174,6 +174,8 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.home}) {
         path: AppRoutes.nowPlaying,
         pageBuilder: (context, state) => NoTransitionPage(
           child: NowPlayingScreen(
+            karaokePaneBuilder: (_) => const KaraokeLyricsPane(),
+            queuePaneBuilder: (_) => const VynQueuePane(),
             onCollapse: () {
               final router = GoRouter.of(context);
               if (router.canPop()) {
@@ -187,13 +189,16 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.home}) {
       ),
       GoRoute(
         path: AppRoutes.queue,
-        pageBuilder: (context, state) => const NoTransitionPage(
-          child: _VynTabShellView(
-            tabKey: Key('screen-queue'),
-            title: 'Queue',
-            subtitle: 'Up next tracks and playback order.',
-            iconId: VynIconId.listMusic,
-            standalone: true,
+        pageBuilder: (context, state) => NoTransitionPage(
+          child: _VynStandaloneQueueScreen(
+            onBack: () {
+              final router = GoRouter.of(context);
+              if (router.canPop()) {
+                router.pop();
+              } else {
+                router.go(AppRoutes.home);
+              }
+            },
           ),
         ),
       ),
@@ -257,6 +262,8 @@ class _VynAppShellScaffoldState extends State<_VynAppShellScaffold> {
 
     return VynExpandablePlayerHost(
       key: const Key('vyn-expandable-player-host'),
+      karaokePaneBuilder: (_) => const KaraokeLyricsPane(),
+      queuePaneBuilder: (_) => const VynQueuePane(),
       shellBuilder: (
         context,
         expandPlayer,
@@ -725,7 +732,7 @@ class _VynSidebarNav extends StatelessWidget {
 }
 
 /// Collapsible Queue/Now Playing glass panel shown on `xLarge >= 1200` tablets.
-class _VynSecondaryQueuePane extends ConsumerWidget {
+class _VynSecondaryQueuePane extends StatelessWidget {
   const _VynSecondaryQueuePane({
     required this.expanded,
     required this.onToggle,
@@ -735,9 +742,8 @@ class _VynSecondaryQueuePane extends ConsumerWidget {
   final VoidCallback onToggle;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final theme = VynTheme.of(context);
-    final queue = ref.watch(queueProvider);
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -786,58 +792,144 @@ class _VynSecondaryQueuePane extends ConsumerWidget {
               ),
               if (showContent) ...[
                 const SizedBox(height: 12),
-                Expanded(
-                  child: queue.items.isEmpty
-                      ? Text(
-                          'Queue is empty. Play a song to populate Up Next.',
-                          style: theme.typography.bodySmall,
-                        )
-                      : ListView.builder(
-                          itemCount: queue.items.length,
-                          itemBuilder: (context, index) {
-                            final item = queue.items[index];
-                            final isCurrent = queue.currentIndex == index;
-                            return Padding(
-                              padding: const EdgeInsets.only(bottom: 8.0),
-                              child: Row(
-                                children: [
-                                  VynIcon.id(
-                                    isCurrent ? VynIconId.play : VynIconId.music,
-                                    variant: isCurrent
-                                        ? VynIconVariant.filled
-                                        : VynIconVariant.outline,
-                                    size: 16.0,
-                                    color: isCurrent
-                                        ? theme.colors.accent
-                                        : theme.colors.textSecondary,
-                                    excludeFromSemantics: true,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      item.title,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: theme.typography.songTitle
-                                          .copyWith(
-                                            fontSize: 14.5,
-                                            color: isCurrent
-                                                ? theme.colors.accent
-                                                : theme.colors.textPrimary,
-                                          ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            );
-                          },
-                        ),
+                const Expanded(
+                  child: VynQueuePane(showHeader: false),
                 ),
               ],
             ],
           ),
         );
       },
+    );
+  }
+}
+
+class _VynStandaloneQueueScreen extends StatelessWidget {
+  const _VynStandaloneQueueScreen({required this.onBack});
+
+  final VoidCallback onBack;
+
+  @override
+  Widget build(BuildContext context) {
+    final parentTheme = VynTheme.of(context);
+    final safePadding = MediaQuery.paddingOf(context);
+    final safeOrigin = Offset(safePadding.left, safePadding.top);
+
+    return ColoredBox(
+      key: const Key('screen-queue'),
+      color: parentTheme.colors.background,
+      child: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final hinge = VynHingeGeometry.fromContext(
+              context,
+              constraints,
+              containerOrigin: safeOrigin,
+            );
+            final layoutClass = hinge.layoutClass;
+            final theme = parentTheme.withTabletMetrics(layoutClass.isTablet);
+            final isRtl = Directionality.of(context) == TextDirection.rtl;
+
+            final headerRow = Row(
+              children: [
+                VynPressable(
+                  key: const Key('standalone-queue-back'),
+                  semanticLabel: 'Back',
+                  onPressed: onBack,
+                  child: VynIcon.id(
+                    VynIconId.chevronLeft,
+                    size: 22.0,
+                    excludeFromSemantics: true,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Queue',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.typography.pageTitle,
+                  ),
+                ),
+              ],
+            );
+
+            final useVerticalHinge =
+                hinge.hasVerticalSplit &&
+                hinge.leftPaneWidth >= 220.0 &&
+                hinge.rightPaneWidth >= 220.0;
+
+            final Widget content;
+            if (useVerticalHinge) {
+              final infoPane = Padding(
+                padding: EdgeInsets.all(layoutClass.horizontalPadding),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    headerRow,
+                    SizedBox(height: theme.spacing.sm),
+                    Text(
+                      'Up next tracks and playback order.',
+                      style: theme.typography.bodySmall,
+                    ),
+                  ],
+                ),
+              );
+              final listPane = Padding(
+                padding: EdgeInsets.all(layoutClass.horizontalPadding),
+                child: const VynQueuePane(showHeader: false),
+              );
+              final physicalLeft = isRtl ? listPane : infoPane;
+              final physicalRight = isRtl ? infoPane : listPane;
+              content = Row(
+                textDirection: TextDirection.ltr,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(width: hinge.leftPaneWidth, child: physicalLeft),
+                  SizedBox(
+                    key: const Key('vyn-hinge-spacer'),
+                    width: hinge.hingeWidth,
+                  ),
+                  SizedBox(width: hinge.rightPaneWidth, child: physicalRight),
+                ],
+              );
+            } else {
+              content = Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: layoutClass.horizontalPadding,
+                  vertical: theme.spacing.md,
+                ),
+                child: Align(
+                  alignment: AlignmentDirectional.topCenter,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: layoutClass.maxReadableWidth,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        headerRow,
+                        SizedBox(height: theme.spacing.md),
+                        const Expanded(
+                          child: VynQueuePane(showHeader: false),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }
+
+            return VynTheme(
+              data: theme,
+              child: DefaultTextStyle(
+                style: theme.typography.body,
+                child: content,
+              ),
+            );
+          },
+        ),
+      ),
     );
   }
 }

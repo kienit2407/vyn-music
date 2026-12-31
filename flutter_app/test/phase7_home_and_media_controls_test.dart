@@ -572,7 +572,7 @@ void main() {
         expect(find.byKey(const Key('home-empty-state')), findsOneWidget);
         await tester.tap(find.byKey(const Key('home-clear-filter-button')));
         await tester.pumpAndSettle();
-        expect(find.text('Recovered Local Track'), findsOneWidget);
+        expect(find.byKey(const Key('home-track-local_1')), findsOneWidget);
       },
     );
   });

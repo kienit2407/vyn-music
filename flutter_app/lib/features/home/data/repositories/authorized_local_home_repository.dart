@@ -34,6 +34,12 @@ class AuthorizedLocalHomeRepository implements HomeFeedRepository {
 [00:05.50]<00:05.50>Glass <00:06.20>light <00:06.90>drifts <00:07.80>through <00:08.50>quiet <00:09.20>streets
 [00:11.00]<00:11.00>Every <00:11.80>chord <00:12.60>holds <00:13.40>steady <00:14.20>in <00:14.80>the <00:15.40>dark
 [00:17.20]<00:17.20>Single <00:18.00>clock <00:18.80>keeps <00:19.60>time <00:20.40>with <00:21.00>the <00:21.60>room
+[00:23.00]<00:23.00>Warm <00:23.80>lamps <00:24.60>glow <00:25.40>above <00:26.20>the <00:27.00>open <00:27.80>desk
+[00:29.50]<00:29.50>Pages <00:30.30>turn <00:31.10>while <00:31.90>midnight <00:32.80>rain <00:33.60>settles <00:34.40>in
+[00:36.00]<00:36.00>Bass <00:36.80>notes <00:37.60>breathe <00:38.50>beneath <00:39.40>the <00:40.10>window <00:40.90>pane
+[00:42.50]<00:42.50>Quiet <00:43.30>focus <00:44.20>carries <00:45.00>through <00:45.80>the <00:46.50>night
+[00:48.20]<00:48.20>Tape <00:49.00>loops <00:49.80>fade <00:50.60>into <00:51.40>amber <00:52.20>air
+[00:54.00]<00:54.00>Still <00:54.80>the <00:55.50>vinyl <00:56.30>turns <00:57.10>without <00:58.00>a <00:58.60>rush
 ''',
     ),
     HomeTrackItemEntity(

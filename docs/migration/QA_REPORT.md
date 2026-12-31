@@ -623,6 +623,68 @@ Local verification on macOS ARM64 (Flutter `3.41.6` / Dart `3.11.4`):
 | Independent reviews (`[31]`, `[32]`, `[33]` Round 2) | **3/3 PASS** |
 
 **Gate status:** Phase 6 Vyn Design System automated & architectural gate **CLOSED** locally;
+CI run `52965616273` (`becb123`) passed **100%** on `rust-core` + `flutter-bridge-ffi`. Real-device
+60/120 Hz frame pacing, iOS 26 native `UIGlassEffect` platform-view validation, and physical
+foldable hinge QA remain **OPEN**.
+
+## [34]–[36] Phase 7: First Complete End-to-End Flow (Home → Play → Mini Player → Now Playing → Karaoke/Lyrics → Queue + Background Media Controls)
+
+Completed the full Phase 7 vertical slice (`MIGRATION_PLAN.md` §12) on a single Rust playback
+owner with zero Material/Cupertino imports, 100% custom Vyn vector icons, Liquid Glass surfaces,
+and strict 10 Hz rebuild isolation:
+
+- **`[34]` Home Discovery, Full Player UseCases & Single-Owner Background Media Controls (`fb8003d`):**
+  - Expanded `player_usecases.dart` (Play, Pause, TogglePlayPause, NextTrack, PreviousTrack,
+    RemoveQueueTrack, SetRepeatMode, SetShuffleMode) and added `MediaControlDispatcher`
+    (single-owner ingress for `mediaSession`/`controlCenter`/`headset`/`notification` actions,
+    validating `seekPositionMs` with `InvalidInputFailure`).
+  - Built `PlaybackActionsController` (revision-fenced metadata-preserving Undo, rejection reason
+    propagation, shuffle seed increment only on confirmed enable) and `HomeScreen` /
+    `HomeController` / `AuthorizedLocalHomeRepository` (authorized original studio fixtures with
+    Enhanced-LRC `<mm:ss.xx>` timed words, chip-independent `catalogItemsByIdProvider`, confirmed-only
+    artwork accent sync in `coreEventStreamBindingProvider`, loading/empty/error+retry states).
+  - Independent review (`Home and Media Controls Reviewer`, Round 2): **PASS**.
+- **`[35]` Mini Player ⇄ Now Playing Continuous Morph, `VynSeekBar` & Transport Deck (`3e71f35`):**
+  - Built `VynExpandablePlayerHost` (single `AnimationController` driving continuous `0.0 → 1.0`
+    morph + gesture drag/reversal/cancel settling, reactive `PopScope` system Back collapse,
+    `Offstage` + `ExcludeFocus` + `ExcludeSemantics` + `IgnorePointer` on inactive layers,
+    compositor-only `Transform.translate` bottom dock retraction, instant Reduce Motion fallback).
+  - Built `VynMiniPlayer`, `VynSeekBar` (isolated 10 Hz ticks, 44pt/48dp hit target, start/center/end
+    tap & drag scrub, RTL mirroring, `onIncrease`/`onDecrease` ±5s slider semantics, narrow-width
+    clamping, generation-change drag reset), and `NowPlayingScreen` (Studio Experience mode,
+    Song/Karaoke/Queue switcher, non-color-only Shuffle & Repeat 1, adaptive split threshold for
+    tablets & wide/horizontal foldables).
+  - Independent review (`Player Morph and SeekBar Reviewer`, Round 2): **PASS**.
+- **`[36]` Single-Clock Timed Lyrics / Karaoke, Interactive Queue & Full E2E Matrix:**
+  - Pure-Dart `LrcParser` + `LyricsDocumentEntity` matching `crates/vyn_core/src/lyrics.rs` 1:1
+    (BOM stripping, 1 MiB input + 4 MiB expanded-size + 10,000-line bounds, clamped `[offset:±ms]`,
+    multi-timestamp word-sync disabling, leading untimed text, literal `<`, trailing tag stripping,
+    monotonic `word.startMs`, O(log n) `cursorAt`).
+  - `KaraokeLyricsPane` driven exclusively by `playbackPositionProvider` (zero secondary timer/clock,
+    viewport `.select` on `activeLineIndex` isolating intra-line 10 Hz word ticks to the single
+    active row, single authoritative `VynPressable` `selected` semantics, manual scroll detachment
+    with floating Liquid Glass `"Back to current line"` pill, `-0.1s`/`reset`/`+0.1s` offset nudger,
+    tap-line-to-seek, honest missing/unsynced states).
+  - `VynQueuePane` (occurrence-based identity `jamOccurrenceId ?? '${trackId}#${index}'`,
+    Move Up/Down matching `vyn_core::queue::move_track` `index - 1` / `index + 2` gap semantics
+    with `expectedRevision`, Remove + floating Liquid Glass Undo banner kept reachable even after
+    removing the last remaining track, unified across Now Playing, `xLarge >= 1200` secondary
+    sidebar, and hinge-aware standalone `/queue`).
+  - Independent review (`Karaoke Queue and E2E Reviewer`, Round 2): **PASS**.
+
+Local verification on macOS ARM64 (Flutter `3.41.6` / Dart `3.11.4`):
+
+| Check | Result |
+|---|---|
+| `flutter analyze --no-pub` (all Phase 5–7 `lib/` & `test/` targets) | **0 issues** |
+| `flutter test --no-pub` (`core_smoke`, `phase5_architecture`, `design_system_theme`, `design_system_icons`, `design_system_shell_matrix`, `phase7_home_and_media_controls`, `phase7_player_morph`, `phase7_e2e_flow`) | **50/50 PASS** |
+| Full E2E flow (`Home → Play → Mini Player → Now Playing → Karaoke single clock + manual scroll/Back-to-current + offset nudger + tap-seek → Queue reorder/remove/Undo + duplicates → Background MediaControlDispatcher while paused`) | **PASS** |
+| 10 Hz rebuild isolation (`debugOnRebuildDirtyWidget`: 20 `ProgressEvent` ticks -> 0 `VynQueuePane` rebuilds, 0 `activeLyricsDocumentProvider` re-parses) | **PASS** |
+| Responsive & Foldable matrix (`320×568` + `2.0x` + High Contrast + Vietnamese LRC/Queue Undo, `390×844` true RTL + Reduce Motion, `600×960` Android 48dp boundary, `744×1133` tablet split, `1366×1024` xLarge secondary Queue pane, vertical & horizontal foldable hinges on Now Playing & `/queue`) | **PASS** (0 `RenderFlex` overflows) |
+| Phase 0 source/doc verifier (`python3 docs/migration/verify_phase0.py`) | **21/21 PASS** |
+| Independent reviews (`[34]`, `[35]`, `[36]` Round 2) | **3/3 PASS** |
+
+**Gate status:** Phase 7 automated vertical-slice & architecture gate **CLOSED** locally;
 push triggers CI `rust-core` + `flutter-bridge-ffi`. Real-device 60/120 Hz frame pacing,
-iOS 26 native `UIGlassEffect` platform-view validation, physical foldable hinge QA, and
-Phase 7+ feature screens remain **OPEN**.
+native Android `MediaSession` / iOS `MPRemoteCommandCenter` platform channel bindings,
+real-device audio playback QA, and iOS 26 native `UIGlassEffect` validation remain **OPEN**.

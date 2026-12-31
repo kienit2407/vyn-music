@@ -89,16 +89,26 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
             final layoutClass = hinge.layoutClass;
             final theme = parentTheme.withTabletMetrics(layoutClass.isTablet);
             final hPad = layoutClass.horizontalPadding;
-            // Require >= 290px per primary pane on vertical splits (and >= 680px on flat
-            // tablets) so Android 48dp 5-button transport never overflows at 600px/narrow folds.
+            // Require >= 290px for the direction-aware primary pane on vertical splits
+            // (and >= 680px on flat tablets) so Android 48dp 5-button transport never
+            // overflows at 600px or asymmetric RTL/LTR folds.
+            final isRtl = Directionality.of(context) == TextDirection.rtl;
+            final startPaneWidth = isRtl
+                ? hinge.rightPaneWidth
+                : hinge.leftPaneWidth;
+            final endPaneWidth = isRtl
+                ? hinge.leftPaneWidth
+                : hinge.rightPaneWidth;
             final useVerticalSplit =
                 hinge.hasVerticalSplit &&
-                hinge.leftPaneWidth >= 290.0 &&
-                hinge.rightPaneWidth >= 220.0;
+                startPaneWidth >= 290.0 &&
+                endPaneWidth >= 220.0;
+            // Account for the ~64px top bar above VynTwoPaneLayout so horizontal
+            // tabletop folds stay in sync with VynTwoPaneLayout's 160px floor.
             final useHorizontalSplit =
                 hinge.hasHorizontalSplit &&
-                hinge.topPaneHeight >= 220.0 &&
-                hinge.bottomPaneHeight >= 220.0;
+                hinge.topPaneHeight >= 228.0 &&
+                hinge.bottomPaneHeight >= 180.0;
             final useSplit =
                 useVerticalSplit ||
                 useHorizontalSplit ||
@@ -122,6 +132,8 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                               context,
                               theme: theme,
                               hPad: hPad,
+                              isHorizontalSplit:
+                                  useHorizontalSplit && !useVerticalSplit,
                               playback: playback,
                               track: track,
                               hasTrack: hasTrack,
@@ -272,14 +284,16 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                   ],
                 ),
               ),
-              NowPlayingPaneTab.karaoke => KeyedSubtree(
+              NowPlayingPaneTab.karaoke => Padding(
                 key: const ValueKey<NowPlayingPaneTab>(
                   NowPlayingPaneTab.karaoke,
                 ),
+                padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 8),
                 child: _buildKaraokeSlot(context, theme),
               ),
-              NowPlayingPaneTab.queue => KeyedSubtree(
+              NowPlayingPaneTab.queue => Padding(
                 key: const ValueKey<NowPlayingPaneTab>(NowPlayingPaneTab.queue),
+                padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 8),
                 child: _buildQueueSlot(context, theme),
               ),
             },
@@ -309,6 +323,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
     BuildContext context, {
     required VynThemeData theme,
     required double hPad,
+    required bool isHorizontalSplit,
     required PlaybackEntity playback,
     required TrackEntity? track,
     required bool hasTrack,
@@ -357,9 +372,15 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
     );
 
     final endPane = Padding(
-      padding: EdgeInsetsDirectional.fromSTEB(0, 8, hPad, 16),
+      padding: EdgeInsetsDirectional.fromSTEB(
+        isHorizontalSplit ? hPad : 0,
+        8,
+        hPad,
+        16,
+      ),
       child: VynGlassSurface(
         role: VynGlassRole.sheet,
+        padding: const EdgeInsets.all(14.0),
         child: rightTab == NowPlayingPaneTab.queue
             ? _buildQueueSlot(context, theme)
             : _buildKaraokeSlot(context, theme),
@@ -548,7 +569,10 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
 
   Widget _buildKaraokeSlot(BuildContext context, VynThemeData theme) {
     if (widget.karaokePaneBuilder != null) {
-      return widget.karaokePaneBuilder!(context);
+      return KeyedSubtree(
+        key: const Key('now-playing-karaoke-slot'),
+        child: widget.karaokePaneBuilder!(context),
+      );
     }
     return SingleChildScrollView(
       key: const Key('now-playing-karaoke-slot'),
@@ -565,7 +589,10 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
 
   Widget _buildQueueSlot(BuildContext context, VynThemeData theme) {
     if (widget.queuePaneBuilder != null) {
-      return widget.queuePaneBuilder!(context);
+      return KeyedSubtree(
+        key: const Key('now-playing-queue-slot'),
+        child: widget.queuePaneBuilder!(context),
+      );
     }
     return SingleChildScrollView(
       key: const Key('now-playing-queue-slot'),
