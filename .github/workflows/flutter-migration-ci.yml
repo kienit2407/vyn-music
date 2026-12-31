@@ -62,6 +62,7 @@ jobs:
         working-directory: flutter_app
         run: |
           flutter create --platforms=android,ios --project-name vyn_flutter --org dev.ytmrs .
+          rm -f test/widget_test.dart
           python3 scripts/configure_platforms.py
       - name: Resolve Dart packages
         working-directory: flutter_app
@@ -74,10 +75,12 @@ jobs:
         run: dart run build_runner build --delete-conflicting-outputs
       - name: Compile real host Rust FFI shared library
         run: cargo build --manifest-path crates/vyn_bridge_frb/Cargo.toml
-      - name: Analyze Dart & run widget + live Rust FFI tests
+      - name: Analyze Dart
+        working-directory: flutter_app
+        run: flutter analyze
+      - name: Run widget + live Rust FFI tests
         working-directory: flutter_app
         run: |
-          flutter analyze
           LIB_PATH="$(realpath ../crates/vyn_bridge_frb/target/debug/libvyn_bridge_frb.so)"
           test -s "$LIB_PATH"
           VYN_BRIDGE_LIB_PATH="$LIB_PATH" flutter test --reporter expanded
@@ -109,6 +112,7 @@ jobs:
         working-directory: flutter_app
         run: |
           flutter create --platforms=android --project-name vyn_flutter --org dev.ytmrs .
+          rm -f test/widget_test.dart
           python3 scripts/configure_platforms.py android
           flutter pub get
           flutter_rust_bridge_codegen generate
@@ -171,6 +175,7 @@ jobs:
         working-directory: flutter_app
         run: |
           flutter create --platforms=ios --project-name vyn_flutter --org dev.ytmrs .
+          rm -f test/widget_test.dart
           flutter pub get
           flutter_rust_bridge_codegen generate
           dart run build_runner build --delete-conflicting-outputs

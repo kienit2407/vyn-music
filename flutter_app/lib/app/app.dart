@@ -33,7 +33,7 @@ class CoreSmokeScreen extends ConsumerWidget {
             textAlign: TextAlign.center,
           ),
           loading: () => const CircularProgressIndicator(),
-          error: (e, _) => Text('core error', key: const Key('core-error')),
+          error: (e, _) => const Text('core error', key: Key('core-error')),
         ),
       ),
     );
