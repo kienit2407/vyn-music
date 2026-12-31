@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -7,6 +9,8 @@ import '../../../audio/presentation/providers/audio_dsp_providers.dart';
 import '../../../downloads/domain/entities/download_entities.dart';
 import '../../../downloads/presentation/controllers/downloads_controller.dart';
 import '../../../downloads/presentation/providers/downloads_providers.dart';
+import '../../../integrations/presentation/controllers/integrations_controller.dart';
+import '../../../integrations/presentation/providers/integrations_providers.dart';
 import '../../../library/domain/entities/library_entities.dart';
 import '../../../library/presentation/providers/library_providers.dart';
 import '../../../lyrics/presentation/controllers/lyrics_controller.dart';
@@ -439,6 +443,86 @@ class _ConnectionsPane extends StatelessWidget {
           ),
           const SizedBox(height: 10),
         ],
+        const SizedBox(height: 6),
+        const _LiveIntegrationsOptInSection(),
+      ],
+    );
+  }
+}
+
+class _LiveIntegrationsOptInSection extends ConsumerWidget {
+  const _LiveIntegrationsOptInSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(integrationsControllerProvider);
+    final ctrl = ref.read(integrationsControllerProvider.notifier);
+    final theme = VynTheme.of(context);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SettingsSectionHeading(
+          title: 'Scrobbling & release alerts (opt-in)',
+          subtitle:
+              'All external submissions and release notifications are off by '
+              'default. Vyn never syncs or uploads automatically.',
+        ),
+        if (state.errorMessage != null) ...[
+          DecoratedBox(
+            key: const Key('integrations-error-banner'),
+            decoration: BoxDecoration(
+              color: theme.colors.surface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: theme.colors.error,
+                width: theme.highContrast ? 1.5 : 1.0,
+              ),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(10),
+              child: Text(
+                state.errorMessage!,
+                style: theme.typography.caption.copyWith(
+                  color: theme.colors.textPrimary,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+        ] else if (state.statusMessage != null) ...[
+          Text(
+            state.statusMessage!,
+            key: const Key('integrations-status-banner'),
+            style: theme.typography.caption.copyWith(
+              color: vynSettingsInk(theme, theme.colors.textSecondary),
+            ),
+          ),
+          const SizedBox(height: 8),
+        ],
+        SettingsToggleRow(
+          key: const Key('integrations-lastfm-optin'),
+          title: 'Last.fm scrobbling',
+          subtitle: IntegrationsUiState.lastFmDisclosure,
+          value: state.lastFmOptIn,
+          onChanged: (v) => unawaited(ctrl.setLastFmOptIn(v)),
+        ),
+        const SizedBox(height: 8),
+        SettingsToggleRow(
+          key: const Key('integrations-listenbrainz-optin'),
+          title: 'ListenBrainz submissions',
+          subtitle: IntegrationsUiState.listenBrainzDisclosure,
+          value: state.listenBrainzOptIn,
+          onChanged: (v) => unawaited(ctrl.setListenBrainzOptIn(v)),
+        ),
+        const SizedBox(height: 8),
+        SettingsToggleRow(
+          key: const Key('integrations-release-alerts-optin'),
+          title: 'Followed artist release notifications',
+          subtitle: IntegrationsUiState.releaseNotificationsDisclosure,
+          value: state.releaseNotificationsOptIn,
+          onChanged: (v) => unawaited(ctrl.setReleaseNotificationsOptIn(v)),
+        ),
       ],
     );
   }

@@ -25,6 +25,7 @@ import '../../features/queue/presentation/widgets/vyn_queue_pane.dart';
 import '../../features/recognition/presentation/screens/recognition_screen.dart';
 import '../../features/search/presentation/screens/search_screen.dart';
 import '../../features/settings/presentation/screens/settings_screen.dart';
+import '../../features/transfer/presentation/screens/transfer_screen.dart';
 
 /// Canonical Vyn route paths matching `mobile/AndroidManifest.xml` (`vyn://` deep links)
 /// and `MIGRATION_PLAN.md` §3.2.
@@ -44,6 +45,7 @@ abstract final class AppRoutes {
   static const String recognize = '/recognize';
   static const String jam = '/jam';
   static const String link = '/link';
+  static const String transfer = '/transfer';
   static const String settings = '/settings';
   static const String albumPath = '/album/:id';
   static const String artistPath = '/artist/:id';
@@ -90,6 +92,7 @@ abstract final class AppRoutes {
         'recognize' => recognize,
         'jam' => jam,
         'link' => link,
+        'transfer' => transfer,
         'settings' => settings,
         _ => home,
       };
@@ -118,6 +121,7 @@ abstract final class AppRoutes {
       recognize ||
       jam ||
       link ||
+      transfer ||
       settings => path,
       _ => home,
     };
@@ -477,6 +481,21 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.home}) {
         path: AppRoutes.link,
         pageBuilder: (context, state) => NoTransitionPage(
           child: LinkScreen(
+            onBack: () {
+              final router = GoRouter.of(context);
+              if (router.canPop()) {
+                router.pop();
+              } else {
+                router.go(AppRoutes.home);
+              }
+            },
+          ),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.transfer,
+        pageBuilder: (context, state) => NoTransitionPage(
+          child: TransferScreen(
             onBack: () {
               final router = GoRouter.of(context);
               if (router.canPop()) {

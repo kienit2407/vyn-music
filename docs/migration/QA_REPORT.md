@@ -1094,3 +1094,64 @@ Local verification on macOS ARM64 (Flutter `3.41.6` / Dart `3.11.4`):
 store is wired at the app root (`main.dart`, documents directory via `path_provider`); real-device
 restart survival, the weekly scheduler tick, and the store update feed remain **OPEN** for later
 phases.
+
+## [49]–[51] Phase 12: Advanced Features (Music Recognition, Output Device/Casting, Jam, Aeri Link, Playlist Transfer, Collaborate & Integrations)
+
+Phase 12 ships in three independent rolling commits on `migration/flutter-1.1.0`, adhering to
+`MIGRATION_PLAN.md` (§2.4, §9, §10.4, §12 Phase 12), `FEATURE_PARITY.md`, `ICON_INVENTORY.md`,
+`MOTION_SPEC.md`, and `RESPONSIVE_SPEC.md` with zero `material.dart`/`cupertino.dart`/`Icons.*`,
+100% custom `VynIcon` + `ExcludeSemantics`, and zero `playbackPositionProvider` coupling:
+
+- **`[49]` Music Recognition (`/recognize`, `vyn://recognize`) & Output Device / Casting:**
+  - Pure-Dart `RecognitionGateway` + honest `DefaultRecognitionGateway` (never fabricates tracks),
+    generation-fenced `RecognitionController` handling fresh grant/deny, OS Settings return
+    (`didChangeAppLifecycleState` resume + manual recheck), mid-listen cancel with stale-result
+    discard, 3× consecutive attempts with 1:1 microphone/audio-route restore symmetry, original
+    playback untouched, verified-only writes to `DeviceLibraryController.recognizedHistory`, and
+    dedicated `VynIconId.micVocal` (distinct from generic search icon).
+  - Pure-Dart `OutputDeviceGateway` + honest `DefaultOutputDeviceGateway` (local device active;
+    AirPlay/Chromecast/DLNA/FCast report `isSdkReady: false` until native cast host SDKs are bound,
+    never faking remote connections), generation-fenced `OutputDeviceController` with rollback on
+    unconfirmed/failed connections, and `VynOutputDevicePanel` wired into `NowPlayingScreen` with
+    non-color-only `selected` Semantics.
+  - Verification: `phase12_recognition_and_casting_test.dart` (**16/16 PASS**), full suite
+    **173/173 PASS**, `flutter analyze --no-pub` **0 issues**, `verify_phase0.py` **21/21 PASS**,
+    independent `opencode-worker` (`Qwen4-35B`, `read_only`) cross-review **NO BLOCKING FINDINGS**.
+- **`[50]` Jam (`Page::Jam`, `/jam`, `vyn://jam`) & Aeri Link (`/link`, `vyn://link`):**
+  - Pure-Dart `JamGateway` + honest `DefaultJamGateway` (zero hardcoded Aeri server/key),
+    entitlement-gated `JamController` & `JamScreen` covering `denied`/`unconfigured`/`unavailable`
+    plus authorized room create/join/members/shared queue/single-owner playback/leave.
+  - Pure-Dart `LinkGateway` + `SafeLinkSettingsFilter` (strict allowlist + regex secret/token/cookie/
+    path stripping), `LinkController` & `LinkScreen` supporting pairing code generation/entry,
+    cancel pairing, forget device, honest `stale`/`disconnected`/`unconfigured` status reporting,
+    and secret-free settings sync.
+  - Verification: `phase12_jam_and_link_test.dart` (**13/13 PASS**), full suite **186/186 PASS**,
+    `flutter analyze --no-pub` **0 issues**, `verify_phase0.py` **21/21 PASS**, independent
+    `opencode-worker` (`Qwen4-35B`, `read_only`) cross-review **NO BLOCKING FINDINGS**.
+- **`[51]` Playlist Transfer (`Page::Transfer`, `/transfer`, `vyn://transfer`), `Dialog::Collaborate` & Integrations (`SettingsTab::Connections`):**
+  - Pure-Dart `TransferGateway` + `TransferController` & `TransferScreen`: OAuth/entitlement gate
+    (`denied`/`unconfigured`/`unavailable`), source/destination validation, pre-transfer diff
+    comparison (`toCopy` / `alreadyInDestination` / `unmatched`), and per-item progress & error
+    reporting.
+  - `Dialog::Collaborate` (`VynCollaborateDialog` + `CollaborateController`): entitlement-gated
+    invite creation/revocation with honest denied/unconfigured/unavailable gates.
+  - `IntegrationsController` wired live into `SettingsTab::Connections`: explicit opt-in toggles
+    (all OFF by default, zero auto-sync/upload) with clear data disclosures for **Last.fm**,
+    **ListenBrainz**, and **Followed Artist Release Notifications**.
+
+Local verification on macOS ARM64 (Flutter `3.41.6` / Dart `3.11.4`):
+
+| Check | Result |
+|---|---|
+| `flutter analyze --no-pub` (all Phase 12 `lib` & `test` files) | **0 issues** |
+| `flutter test --no-pub` (full non-FFI suite: 23 test files incl. `[49]`+`[50]`+`[51]`) | **200/200 PASS** (+43 Phase 12 tests) |
+| 10 Hz rebuild isolation across Recognition, Output Picker, Jam, Link, Transfer (`20 ticks`) | **0 rebuilds** |
+| Responsive, High Contrast, RTL, Reduce Motion & foldable vertical hinge matrix (`320×568@2.0x`, `844×390`, `390×844`, `744×1133`, `1366×1024`, `840×900` hinge) | **PASS** (0 overflows, 0 exceptions) |
+| Phase 0 source/doc verifier (`python3 docs/migration/verify_phase0.py`) | **21/21 PASS** |
+| Independent cross-review (`opencode-worker` Qwen4-35B `read_only`, all 3 commits) | **PASS** (NO BLOCKING FINDINGS) |
+
+**Gate status:** Phase 12 automated Flutter/domain/UI/a11y gate **CLOSED** locally (200/200 non-FFI
+tests PASS). Real native OS microphone/fingerprint binding, native AirPlay/Chromecast/DLNA/FCast
+host SDK bridges, and live OAuth/self-hosted Jam/Link/Transfer/Last.fm/ListenBrainz endpoints
+remain **OPEN** for native device/release verification (never faked or claimed complete from
+headless tests).
