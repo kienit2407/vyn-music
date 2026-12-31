@@ -752,3 +752,75 @@ Local verification on macOS ARM64 (Flutter `3.41.6` / Dart `3.11.4`):
 push triggers CI `rust-core` + `flutter-bridge-ffi`. Real-device 60/120 Hz motion verification,
 real backend/online catalog adapters, and an independent subagent pass on `[39]` once quota resets
 remain **OPEN**.
+
+## [40]–[42] Phase 9: Library, Downloads, Cached Library, Local Device Library, Recognized & Listening Recap
+
+Completed all Phase 9 Library & Downloads surfaces (`MIGRATION_PLAN.md` §9, §10.2–10.4, §12 Phase 9;
+`FEATURE_PARITY.md` `LibTab`, `DeviceAction`, `Dialog::ConfirmClearCache` / `ConfirmDelete*` /
+`ConfirmAddDuplicates`) with 100% pure-Dart domain layers, zero Material/Cupertino imports, 100%
+custom Vyn vector icons, Liquid Glass surfaces, and zero `playbackPositionProvider` coupling:
+
+- **`[40]` Library Domain, Device-Local vs Account Isolation, Playlist Codec & `LibraryScreen` (`c714220`):**
+  - Added pure-Dart `library_entities.dart` (`LibraryIdentityScope`, 5 `DeviceActionKind` variants,
+    `MediaOwnershipKind` distinguishing Download / Save to Playlist / Save Copy / Cached / Local
+    Import so metadata alone NEVER claims offline playability, transparent `LibraryPodcastsPolicy`
+    declining to fabricate an empty Podcasts tab) and hardened `PlaylistCodec` for **M3U / CSV /
+    Apple XML** import & export (512 KiB size cap, 2,000-track cap, amortized O(N) linear Apple XML
+    scanner immune to ReDoS, UTF-8 BOM stripping, XXE & unsafe URI rejection, CSV formula
+    neutralization, no auto-play on import).
+  - Built `LibraryController` & `LibraryScreen` replacing the `/library` placeholder tab: explicit
+    `On this device` vs `Account` segmented scope switcher with honest Signed-out state and
+    explicit preview-frozen confirmation before promoting Device-local saves (never silently
+    uploads, merges, or deletes originals), Create/Edit Playlist with custom cover accent &
+    monogram, **Save Queue as Playlist** from `queueProvider`, duplicate-track confirmation
+    (`ConfirmAddDuplicates`), multi-select Uploads deletion with confirmation, and wired
+    `playlistDetailControllerProvider` so every Device-local and signed-in Account playlist opens
+    directly in `PlaylistDetailScreen` without 404.
+  - Independent subagent review (`Library Commit 40 Reviewer`, Round 2): **PASS**.
+- **`[41]` Downloads Queue, Opt-in Smart Downloads & Isolated Cached Library (`d28aaba`):**
+  - Added pure-Dart `download_entities.dart` (`DownloadTaskStatus`, `DownloadAuthorizationStatus`,
+    `SmartDownloadsConfigEntity` strictly OFF by default, `CachedAudioEntryEntity`, and
+    `StorageVaultSnapshotEntity` keeping Downloads, Cached Library, and Protected Local Imports
+    physically isolated).
+  - Built `DownloadsController` (partial-error isolation so a failed item never halts remaining
+    queued items, serialized `_mutateVault` + `_inFlightItemIds` re-entrancy guards, mid-transfer
+    Pause/Cancel/Delete classified as interrupted/skipped rather than failed, unified Smart
+    Downloads `enabled`/`wifiOnly`/`storageCapBytes` enforcement across queue & retry, controller-
+    level authorization guard, and active lyrics TTL expiration + `purgeExpiredLyrics()`).
+  - Built standalone `DownloadsScreen` (`/library/downloads`) and `CachedLibraryScreen`
+    (`/library/cached`) with `ConfirmClearCache` mathematically preserving Downloads and Local
+    Imports, error/notice banners, and cold-start safe Back routing.
+  - Independent subagent review (`Downloads and Cache Reviewer`, Round 2): **PASS**.
+- **`[42]` Local Device Library, Recognized History, Listening Recap & Full Phase 9 Routing:**
+  - Added pure-Dart `device_library_entities.dart` (`LocalAudioFileEntity`,
+    `LocalImportCandidateEntity`, `RecognizedTrackEntity`, `ListeningRecapCalculator`,
+    `RecapExportPayloadEntity`) and `DeviceLibraryController` + `listeningRecapProvider`.
+  - Built `LocalLibraryScreen` (`/library/local`: fingerprint + normalized-path deduplication so
+    duplicates are never double-counted, honest `Missing file` / `Unsupported format` reporting
+    blocking playback, valid local files playing directly through the single Rust playback owner),
+    `RecognizedHistoryScreen` (`/library/recognized`: strictly empty by default with zero
+    fabricated entries, real-match storage, zero overflow at `320×568 @ 2.0x` High Contrast with
+    long Vietnamese titles, Close button always tappable), and `RecapScreen` (`/library/recap`:
+    real aggregations from listening history, honest empty state, RTL-aware Vyn geometric vinyl
+    `CustomPainter` preview card, and Vyn-token SVG + summary export with zero external URLs).
+  - Normalized `vyn://library/downloads|cached|local|recognized|recap` deep links in `AppRoutes`
+    and wired all 5 shortcuts from `LibraryScreen` with cold-start safe Back to `/library`.
+  - Independent subagent review (`Device Library Recognized and Recap Reviewer`, Round 2): **PASS**.
+
+Local verification on macOS ARM64 (Flutter `3.41.6` / Dart `3.11.4`):
+
+| Check | Result |
+|---|---|
+| `flutter analyze --no-pub` (all 20 Phase 5–9 `lib/` & `test/` targets) | **0 issues** |
+| `flutter test --no-pub` (14 suites including `phase9_library`, `phase9_downloads`, `phase9_device_recognized_recap`) | **81/81 PASS** (+23 Phase 9 tests) |
+| 10 Hz rebuild isolation (`debugOnRebuildDirtyWidget`: 0 rebuilds on `LibraryScreen`, `DownloadsScreen`, `CachedLibraryScreen`, `LocalLibraryScreen`, `RecognizedHistoryScreen`, `RecapScreen`) | **PASS** |
+| Responsive, Accessibility & Foldable matrix (`320×568` + `2.0x` + High Contrast + long Vietnamese titles, `390×844` true RTL + Reduce Motion, `744×1133`, `1366×1024`, symmetric & asymmetric vertical foldable hinges across all 6 Phase 9 screens) | **PASS** (0 `RenderFlex` overflows) |
+| Pure-Dart domain & zero Material/Cupertino/deprecated API audit across `lib/` | **PASS** |
+| Phase 0 source/doc verifier (`python3 docs/migration/verify_phase0.py`) | **21/21 PASS** |
+| Independent subagent reviews (`[40]` Round 2, `[41]` Round 2, `[42]` Round 2) | **3/3 PASS** |
+
+**Gate status:** Phase 9 automated Library, Downloads, Cached Library, Local Device Library,
+Recognized History, and Listening Recap gate **CLOSED** locally; push triggers CI `rust-core` +
+`flutter-bridge-ffi`. Real-device filesystem document-picker integration, live OS network/Wi-Fi
+path monitoring, real microphone recognition pipeline, real-device 60/120 Hz motion verification,
+and real authenticated Account cloud sync adapters remain **OPEN**.

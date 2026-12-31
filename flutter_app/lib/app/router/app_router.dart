@@ -11,6 +11,9 @@ import '../../features/downloads/presentation/screens/downloads_screen.dart';
 import '../../features/explore/presentation/screens/explore_screen.dart';
 import '../../features/home/presentation/screens/home_screen.dart';
 import '../../features/library/presentation/screens/library_screen.dart';
+import '../../features/library/presentation/screens/local_library_screen.dart';
+import '../../features/library/presentation/screens/recap_screen.dart';
+import '../../features/library/presentation/screens/recognized_history_screen.dart';
 import '../../features/lyrics/presentation/widgets/karaoke_lyrics_pane.dart';
 import '../../features/player/presentation/screens/now_playing_screen.dart';
 import '../../features/player/presentation/widgets/vyn_expandable_player_host.dart';
@@ -27,6 +30,9 @@ abstract final class AppRoutes {
   static const String library = '/library';
   static const String libraryDownloads = '/library/downloads';
   static const String libraryCached = '/library/cached';
+  static const String libraryLocal = '/library/local';
+  static const String libraryRecognized = '/library/recognized';
+  static const String libraryRecap = '/library/recap';
   static const String nowPlaying = '/now-playing';
   static const String queue = '/queue';
   static const String settings = '/settings';
@@ -53,6 +59,9 @@ abstract final class AppRoutes {
         return switch (segments.first) {
           'downloads' => libraryDownloads,
           'cached' => libraryCached,
+          'local' => libraryLocal,
+          'recognized' => libraryRecognized,
+          'recap' => libraryRecap,
           _ => library,
         };
       }
@@ -63,6 +72,9 @@ abstract final class AppRoutes {
         'library' => library,
         'downloads' => libraryDownloads,
         'cached' => libraryCached,
+        'local' => libraryLocal,
+        'recognized' => libraryRecognized,
+        'recap' => libraryRecap,
         'now-playing' => nowPlaying,
         'queue' => queue,
         'settings' => settings,
@@ -84,6 +96,9 @@ abstract final class AppRoutes {
       library ||
       libraryDownloads ||
       libraryCached ||
+      libraryLocal ||
+      libraryRecognized ||
+      libraryRecap ||
       nowPlaying ||
       queue ||
       settings => path,
@@ -219,6 +234,12 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.home}) {
                         GoRouter.of(context).push(AppRoutes.libraryDownloads),
                     onOpenCached: () =>
                         GoRouter.of(context).push(AppRoutes.libraryCached),
+                    onOpenLocalLibrary: () =>
+                        GoRouter.of(context).push(AppRoutes.libraryLocal),
+                    onOpenRecognized: () =>
+                        GoRouter.of(context).push(AppRoutes.libraryRecognized),
+                    onOpenRecap: () =>
+                        GoRouter.of(context).push(AppRoutes.libraryRecap),
                   ),
                 ),
               ),
@@ -342,6 +363,51 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.home}) {
         path: AppRoutes.libraryCached,
         pageBuilder: (context, state) => NoTransitionPage(
           child: CachedLibraryScreen(
+            onBack: () {
+              final router = GoRouter.of(context);
+              if (router.canPop()) {
+                router.pop();
+              } else {
+                router.go(AppRoutes.library);
+              }
+            },
+          ),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.libraryLocal,
+        pageBuilder: (context, state) => NoTransitionPage(
+          child: LocalLibraryScreen(
+            onBack: () {
+              final router = GoRouter.of(context);
+              if (router.canPop()) {
+                router.pop();
+              } else {
+                router.go(AppRoutes.library);
+              }
+            },
+          ),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.libraryRecognized,
+        pageBuilder: (context, state) => NoTransitionPage(
+          child: RecognizedHistoryScreen(
+            onBack: () {
+              final router = GoRouter.of(context);
+              if (router.canPop()) {
+                router.pop();
+              } else {
+                router.go(AppRoutes.library);
+              }
+            },
+          ),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.libraryRecap,
+        pageBuilder: (context, state) => NoTransitionPage(
+          child: RecapScreen(
             onBack: () {
               final router = GoRouter.of(context);
               if (router.canPop()) {
