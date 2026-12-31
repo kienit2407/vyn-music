@@ -56,7 +56,14 @@ jobs:
         with:
           channel: stable
           cache: true
+      - name: Cache FRB codegen binary
+        id: cache-frb
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/flutter_rust_bridge_codegen
+          key: frb-codegen-${{ runner.os }}-${{ env.VYN_RUST_TOOLCHAIN }}-${{ env.FRB_VERSION }}
       - name: Install FRB codegen
+        if: steps.cache-frb.outputs.cache-hit != 'true'
         run: cargo install flutter_rust_bridge_codegen --version "$FRB_VERSION" --locked
       - name: Create platform hosts and apply Vyn QA constraints
         working-directory: flutter_app
@@ -77,13 +84,32 @@ jobs:
         run: cargo build --manifest-path crates/vyn_bridge_frb/Cargo.toml
       - name: Analyze Dart
         working-directory: flutter_app
-        run: flutter analyze
+        run: |
+          set +e
+          out="$(flutter analyze --no-pub 2>&1)"
+          rc=$?
+          printf '%s\n' "$out"
+          if [ "$rc" -ne 0 ]; then
+            printf '%s\n' "$out" | grep -E '•|error|warning|info' | head -n 30 | while IFS= read -r line; do
+              printf '::error::%s\n' "$line"
+            done
+          fi
+          exit "$rc"
       - name: Run widget + live Rust FFI tests
         working-directory: flutter_app
         run: |
+          set +e
           LIB_PATH="$(realpath ../crates/vyn_bridge_frb/target/debug/libvyn_bridge_frb.so)"
           test -s "$LIB_PATH"
-          VYN_BRIDGE_LIB_PATH="$LIB_PATH" flutter test --reporter expanded
+          out="$(VYN_BRIDGE_LIB_PATH="$LIB_PATH" flutter test --reporter expanded 2>&1)"
+          rc=$?
+          printf '%s\n' "$out"
+          if [ "$rc" -ne 0 ]; then
+            printf '%s\n' "$out" | tail -n 30 | while IFS= read -r line; do
+              printf '::error::%s\n' "$line"
+            done
+          fi
+          exit "$rc"
 
   android-debug:
     needs: flutter-bridge-ffi
@@ -106,7 +132,14 @@ jobs:
         run: |
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK missing}}"
           "${sdk}/cmdline-tools/latest/bin/sdkmanager" --install 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+      - name: Cache FRB codegen binary
+        id: cache-frb
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/flutter_rust_bridge_codegen
+          key: frb-codegen-${{ runner.os }}-${{ env.VYN_RUST_TOOLCHAIN }}-${{ env.FRB_VERSION }}
       - name: Install FRB codegen
+        if: steps.cache-frb.outputs.cache-hit != 'true'
         run: cargo install flutter_rust_bridge_codegen --version "$FRB_VERSION" --locked
       - name: Generate FRB bindings & configure Android QA host
         working-directory: flutter_app
@@ -169,7 +202,14 @@ jobs:
         with:
           channel: stable
           cache: true
+      - name: Cache FRB codegen binary
+        id: cache-frb
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/flutter_rust_bridge_codegen
+          key: frb-codegen-${{ runner.os }}-${{ env.VYN_RUST_TOOLCHAIN }}-${{ env.FRB_VERSION }}
       - name: Install FRB codegen
+        if: steps.cache-frb.outputs.cache-hit != 'true'
         run: cargo install flutter_rust_bridge_codegen --version "$FRB_VERSION" --locked
       - name: Generate FRB bindings & iOS host
         working-directory: flutter_app
