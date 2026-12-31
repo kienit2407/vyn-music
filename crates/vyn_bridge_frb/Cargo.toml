@@ -1,0 +1,13 @@
+[package]
+name = "vyn_bridge_frb"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "staticlib"]
+
+[dependencies]
+vyn_bridge = { path = "../vyn_bridge" }
+flutter_rust_bridge = "=2.13.0"

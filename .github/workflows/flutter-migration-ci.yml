@@ -1,0 +1,115 @@
+name: Flutter migration CI
+
+# Runs only for the isolated migration branch; never touches release.yml or tags.
+on:
+  push:
+    branches: ['migration/flutter-1.1.0']
+    paths:
+      - 'crates/**'
+      - 'flutter_app/**'
+      - '.github/workflows/flutter-migration-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flutter-migration-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  VYN_RUST_TOOLCHAIN: '1.100.1'
+  FRB_VERSION: '2.13.0'
+  CARGO_INCREMENTAL: '0'
+
+jobs:
+  rust-core:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust
+        run: rustup toolchain install "$VYN_RUST_TOOLCHAIN" --profile minimal --component rustfmt && rustup default "$VYN_RUST_TOOLCHAIN"
+      - name: vyn_core tests (default + mobile-queue)
+        run: |
+          cargo test --manifest-path crates/vyn_core/Cargo.toml --locked
+          cargo test --manifest-path crates/vyn_core/Cargo.toml --locked --features mobile-queue
+      - name: vyn_bridge tests
+        run: cargo test --manifest-path crates/vyn_bridge/Cargo.toml --locked
+      - name: Format
+        run: |
+          cargo fmt --manifest-path crates/vyn_core/Cargo.toml --all -- --check
+          cargo fmt --manifest-path crates/vyn_bridge/Cargo.toml --all -- --check
+
+  flutter-bridge:
+    needs: rust-core
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust
+        run: rustup toolchain install "$VYN_RUST_TOOLCHAIN" --profile minimal && rustup default "$VYN_RUST_TOOLCHAIN"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Install FRB codegen
+        run: cargo install flutter_rust_bridge_codegen --version "$FRB_VERSION" --locked
+      - name: Create platform hosts and apply Vyn QA constraints
+        working-directory: flutter_app
+        run: |
+          flutter create --platforms=android,ios --project-name vyn_flutter --org dev.ytmrs .
+          python3 scripts/configure_platforms.py
+      - name: Generate bridge code
+        working-directory: flutter_app
+        run: |
+          flutter pub get
+          flutter_rust_bridge_codegen generate
+      - name: Check Rust glue
+        run: cargo check --manifest-path crates/vyn_bridge_frb/Cargo.toml
+      - name: Analyze and test Dart
+        working-directory: flutter_app
+        run: |
+          flutter analyze
+          flutter test
+
+  android-debug:
+    needs: flutter-bridge
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust with Android targets
+        run: |
+          rustup toolchain install "$VYN_RUST_TOOLCHAIN" --profile minimal \
+            --target aarch64-linux-android --target armv7-linux-androideabi
+          rustup default "$VYN_RUST_TOOLCHAIN"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Android NDK
+        run: |
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK missing}}"
+          "${sdk}/cmdline-tools/latest/bin/sdkmanager" --install 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+      - name: Install FRB codegen
+        run: cargo install flutter_rust_bridge_codegen --version "$FRB_VERSION" --locked
+      # TODO([20]): Rust is not yet linked into Gradle (needs FRB/Cargokit integration);
+      # this job currently proves only that the Flutter host builds for both ABIs.
+      - name: Build debug APKs (Flutter host only)
+        working-directory: flutter_app
+        run: |
+          flutter create --platforms=android --project-name vyn_flutter --org dev.ytmrs .
+          python3 scripts/configure_platforms.py android
+          flutter pub get
+          flutter_rust_bridge_codegen generate
+          flutter build apk --debug --split-per-abi --target-platform android-arm,android-arm64
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: flutter-qa-debug-apks
+          path: flutter_app/build/app/outputs/flutter-apk/*.apk
+          retention-days: 7
+          if-no-files-found: error
