@@ -37,14 +37,13 @@ def patch_android() -> None:
         text = re.sub(r"minSdk\s*=\s*[^\n]+", "minSdk = 26", text)
         text = re.sub(r"targetSdk\s*=\s*[^\n]+", "targetSdk = 36", text)
         text = re.sub(r"compileSdk\s*=\s*[^\n]+", "compileSdk = 36", text)
+        text = re.sub(
+            r"ndkVersion\s*=\s*[^\n]+",
+            'ndkVersion = "28.2.13676358"',
+            text,
+        )
         text = re.sub(r"versionCode\s*=\s*[^\n]+", "versionCode = 10100", text)
         text = re.sub(r'versionName\s*=\s*[^\n]+', 'versionName = "1.1.0"', text)
-        if "abiFilters" not in text:
-            text = text.replace(
-                'applicationId = "dev.ytmrs.mobile.flutter_qa"',
-                'applicationId = "dev.ytmrs.mobile.flutter_qa"\n        ndk {\n            abiFilters += listOf("arm64-v8a", "armeabi-v7a")\n        }',
-                1,
-            )
         gradle_kts.write_text(text)
     elif gradle_groovy.exists():
         text = gradle_groovy.read_text()
@@ -56,14 +55,13 @@ def patch_android() -> None:
         text = re.sub(r"minSdk\s*=?\s*[^\n]+", "minSdk = 26", text)
         text = re.sub(r"targetSdk\s*=?\s*[^\n]+", "targetSdk = 36", text)
         text = re.sub(r"compileSdk\s*=?\s*[^\n]+", "compileSdk = 36", text)
+        text = re.sub(
+            r"ndkVersion\s*=?\s*[^\n]+",
+            'ndkVersion = "28.2.13676358"',
+            text,
+        )
         text = re.sub(r"versionCode\s*=?\s*[^\n]+", "versionCode = 10100", text)
         text = re.sub(r"versionName\s*=?\s*[^\n]+", 'versionName = "1.1.0"', text)
-        if "abiFilters" not in text:
-            text = text.replace(
-                'applicationId = "dev.ytmrs.mobile.flutter_qa"',
-                'applicationId = "dev.ytmrs.mobile.flutter_qa"\n        ndk {\n            abiFilters "arm64-v8a", "armeabi-v7a"\n        }',
-                1,
-            )
         gradle_groovy.write_text(text)
     else:
         raise SystemExit("No Android app build.gradle(.kts) found")

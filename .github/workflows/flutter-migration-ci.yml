@@ -172,8 +172,17 @@ jobs:
       - name: Build and verify split debug APKs with linked Rust FFI
         working-directory: flutter_app
         run: |
-          set -euo pipefail
-          flutter build apk --debug --split-per-abi --target-platform android-arm,android-arm64
+          set +e
+          out="$(flutter build apk --debug --split-per-abi --target-platform android-arm,android-arm64 2>&1)"
+          rc=$?
+          printf '%s\n' "$out"
+          if [ "$rc" -ne 0 ]; then
+            printf '%s\n' "$out" | tail -n 30 | while IFS= read -r line; do
+              printf '::error::%s\n' "$line"
+            done
+            exit "$rc"
+          fi
+          set -e
           unzip -l build/app/outputs/flutter-apk/app-arm64-v8a-debug.apk | grep 'lib/arm64-v8a/libvyn_bridge_frb.so'
           unzip -l build/app/outputs/flutter-apk/app-armeabi-v7a-debug.apk | grep 'lib/armeabi-v7a/libvyn_bridge_frb.so'
           echo "Verified libvyn_bridge_frb.so bundled inside both arm64-v8a and armeabi-v7a APKs"
@@ -231,8 +240,17 @@ jobs:
       - name: Build unsigned iOS app and verify linked Rust FFI symbols
         working-directory: flutter_app
         run: |
-          set -euo pipefail
-          flutter build ios --debug --no-codesign
+          set +e
+          out="$(flutter build ios --debug --no-codesign 2>&1)"
+          rc=$?
+          printf '%s\n' "$out"
+          if [ "$rc" -ne 0 ]; then
+            printf '%s\n' "$out" | tail -n 30 | while IFS= read -r line; do
+              printf '::error::%s\n' "$line"
+            done
+            exit "$rc"
+          fi
+          set -e
           runner="build/ios/iphoneos/Runner.app/Runner"
           test -s "$runner"
           xcrun lipo -archs "$runner" | grep -q 'arm64'
