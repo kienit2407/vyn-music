@@ -5,10 +5,12 @@
 
 pub mod actor;
 pub mod engine;
+pub mod radio;
 pub mod types;
 
 pub use actor::{EventSubscription, PlaybackActor, PlaybackHandle};
 pub use engine::{PlaybackEngine, StepOutput};
+pub use radio::{RadioNotice, RadioQueueDecision};
 pub use types::{
     AppLifecycleEvent, AudioCallback, AudioOutput, AudioStartInfo, Clock, Command, CommandAck,
     CommandEnvelope, CommandSource, CoreEvent, MediaVariant, OwnerLifecycle, PlaybackError,

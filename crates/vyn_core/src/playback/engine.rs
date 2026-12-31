@@ -5,8 +5,10 @@ use std::collections::VecDeque;
 
 use crate::hidden::Hidden;
 use crate::model::Track;
-use crate::queue::{Queue, QueueList, Repeat};
+use crate::queue::{Queue, QueueFill, QueueList, RadioSnapshot, Repeat};
 use crate::session::{RestoreDisposition, Session};
+
+use super::radio::{RadioNotice, RadioQueueDecision};
 
 use super::types::{
     AppLifecycleEvent, AudioCallback, AudioOutput, Clock, Command, CommandAck, CommandEnvelope,
@@ -49,6 +51,7 @@ pub struct PlaybackEngine<C: Clock, A: AudioOutput, S: SessionPersistence> {
     eof_handled_generation: Option<u64>,
     queue: Queue,
     queue_list: Option<QueueList>,
+    pending_radio: Option<RadioNotice<RadioSnapshot>>,
     hidden: Hidden,
     state: PlaybackState,
     playing_as: Option<Track>,
@@ -86,6 +89,7 @@ impl<C: Clock, A: AudioOutput, S: SessionPersistence> PlaybackEngine<C, A, S> {
             eof_handled_generation: None,
             queue: Queue::new(Repeat::Off),
             queue_list: None,
+            pending_radio: None,
             hidden: Hidden::default(),
             state: PlaybackState::Idle,
             playing_as: None,
@@ -237,6 +241,39 @@ impl<C: Clock, A: AudioOutput, S: SessionPersistence> PlaybackEngine<C, A, S> {
                 start_index,
                 list,
             } => self.cmd_play_tracks(tracks, start_index, list, &mut events),
+            Command::PlayTracksFilling {
+                tracks,
+                start_index,
+                list,
+                fill_id,
+                load_id,
+                shuffled,
+            } => self.cmd_play_tracks_filling(
+                tracks,
+                start_index,
+                list,
+                fill_id,
+                load_id,
+                shuffled,
+                &mut events,
+            ),
+            Command::AppendFillPage {
+                fill_id,
+                load_id,
+                tracks,
+                more,
+            } => self.cmd_append_fill_page(fill_id, load_id, tracks, more, &mut events),
+            Command::StartRadio {
+                ask_id,
+                seed,
+                keep_current,
+            } => self.cmd_start_radio(ask_id, seed, keep_current, &mut events),
+            Command::ApplyRadio {
+                ask_id,
+                seed,
+                tracks,
+            } => self.cmd_apply_radio(ask_id, seed, tracks, &mut events),
+            Command::FailRadio { ask_id } => self.cmd_fail_radio(ask_id),
             Command::Play => self.cmd_play(&mut events),
             Command::Pause => self.cmd_pause(true, &mut events),
             Command::TogglePlayPause => self.cmd_toggle(&mut events),
@@ -302,6 +339,7 @@ impl<C: Clock, A: AudioOutput, S: SessionPersistence> PlaybackEngine<C, A, S> {
         }
         self.lifecycle = OwnerLifecycle::Closing;
         self.pending_seek = None;
+        self.pending_radio = None;
         self.was_playing_before_interruption = false;
 
         let persist_result = self.persist_current_session();
@@ -445,10 +483,222 @@ impl<C: Clock, A: AudioOutput, S: SessionPersistence> PlaybackEngine<C, A, S> {
         }
         // Live playback takes ownership; a late RestoreSession must not clobber it.
         self.restored = true;
+        self.pending_radio = None;
         self.queue_list = list;
         self.playing_as = None;
         self.variant = MediaVariant::Music;
         self.start_current_track(0, true, events)?;
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn cmd_play_tracks_filling(
+        &mut self,
+        tracks: Vec<Track>,
+        start_index: usize,
+        list: Option<QueueList>,
+        fill_id: String,
+        load_id: u64,
+        shuffled: bool,
+        events: &mut Vec<CoreEvent>,
+    ) -> Result<(), RejectReason> {
+        let fill = Some(QueueFill {
+            id: fill_id,
+            load: load_id,
+            ran_out: false,
+        });
+        let ok = if shuffled {
+            self.queue.replace_shuffled(tracks, fill)
+        } else {
+            self.queue.replace(tracks, start_index, fill)
+        };
+        if !ok {
+            return Err(RejectReason::EmptyQueue);
+        }
+        self.restored = true;
+        self.pending_radio = None;
+        self.queue_list = list;
+        self.playing_as = None;
+        self.variant = MediaVariant::Music;
+        self.start_current_track(0, true, events)?;
+        Ok(())
+    }
+
+    fn cmd_append_fill_page(
+        &mut self,
+        fill_id: String,
+        load_id: u64,
+        tracks: Vec<Track>,
+        more: bool,
+        events: &mut Vec<CoreEvent>,
+    ) -> Result<(), RejectReason> {
+        let waiting_for_fill =
+            self.state == PlaybackState::Buffering && self.audio_loaded_generation.is_none();
+        let Some(filled) = self.queue.fill_from(&fill_id, load_id, tracks, more, true) else {
+            // Stale fill_id or load_id: ignore safely without mutating the live queue.
+            return Ok(());
+        };
+        self.session_dirty = true;
+        if filled.ran_out && waiting_for_fill {
+            if self.queue.advance_past(&self.hidden) {
+                self.playing_as = None;
+                self.variant = MediaVariant::Music;
+                return self.start_current_track(0, true, events);
+            }
+            if !more {
+                // Final page arrived empty while waiting at end (fill_from already cleared fill,
+                // so advance_past above already handled Repeat::All if eligible).
+                self.audio_loaded_generation = None;
+                self.state = PlaybackState::Ended;
+                self.position_ms = self.duration_ms;
+                self.bump_revision();
+                events.push(CoreEvent::Queue(self.queue_snapshot()));
+                events.push(CoreEvent::Playback(self.playback_snapshot()));
+                return Ok(());
+            }
+        }
+        self.bump_revision();
+        events.push(CoreEvent::Queue(self.queue_snapshot()));
+        Ok(())
+    }
+
+    fn cmd_start_radio(
+        &mut self,
+        ask_id: u64,
+        seed: Track,
+        keep_current: bool,
+        events: &mut Vec<CoreEvent>,
+    ) -> Result<(), RejectReason> {
+        if self.queue.hide_explicit && seed.explicit {
+            return Err(RejectReason::InvalidArgument);
+        }
+        let active_keepable = matches!(self.state, PlaybackState::Playing | PlaybackState::Paused)
+            || (self.state == PlaybackState::Buffering
+                && self.audio_loaded_generation == Some(self.generation));
+        let same_current = keep_current
+            && active_keepable
+            && self.queue.current().is_some_and(|cur| cur.id == seed.id);
+        if same_current {
+            // Keep the playing/paused song running uninterrupted: do NOT restart audio or bump gen.
+            self.pending_radio = Some(RadioNotice {
+                ask: ask_id,
+                generation: self.generation,
+                seed: seed.id,
+                deferred: Some(self.queue.radio_snapshot()),
+            });
+            return Ok(());
+        }
+        if !self.queue.replace(vec![seed.clone()], 0, None) {
+            return Err(RejectReason::EmptyQueue);
+        }
+        self.restored = true;
+        self.queue_list = None;
+        self.playing_as = None;
+        self.variant = MediaVariant::Music;
+        self.start_current_track(0, true, events)?;
+        self.pending_radio = Some(RadioNotice {
+            ask: ask_id,
+            generation: self.generation,
+            seed: seed.id,
+            deferred: None,
+        });
+        Ok(())
+    }
+
+    fn cmd_apply_radio(
+        &mut self,
+        ask_id: u64,
+        seed: String,
+        tracks: Vec<Track>,
+        events: &mut Vec<CoreEvent>,
+    ) -> Result<(), RejectReason> {
+        let current_id = self.queue.current().map(|t| t.id.as_str());
+        let pending_ask = self.pending_radio.as_ref().map(|n| n.ask);
+        let matches = self.pending_radio.as_ref().is_some_and(|notice| {
+            notice.matches(
+                ask_id,
+                pending_ask,
+                self.generation,
+                current_id,
+                Some(&seed),
+            )
+        });
+        if !matches {
+            return Ok(());
+        }
+        let notice = self.pending_radio.take().expect("matched pending radio");
+        // Radio tracks are always `elsewhere`, so filter via hidden.hides (song OR artist)
+        // and deduplicate IDs within the incoming batch before evaluating eligibility.
+        let mut seen = std::collections::HashSet::new();
+        let eligible_tracks: Vec<Track> = tracks
+            .into_iter()
+            .filter(|t| {
+                t.id != seed
+                    && !(self.queue.hide_explicit && t.explicit)
+                    && !self.hidden.hides(t)
+                    && seen.insert(t.id.clone())
+            })
+            .collect();
+        let has_eligible = !eligible_tracks.is_empty();
+        let current_snapshot = self.queue.radio_snapshot();
+        match notice.decision(|| current_snapshot, has_eligible) {
+            RadioQueueDecision::Changed | RadioQueueDecision::Empty => {
+                // Preserve the listener's queue untouched.
+                Ok(())
+            }
+            RadioQueueDecision::Replace => {
+                // Same-current radio succeeded on unchanged queue: replace upcoming without
+                // restarting audio or bumping generation.
+                self.queue.keep_current();
+                self.queue_list = None;
+                let was_at_end = self.queue.add_radio(&seed, eligible_tracks);
+                self.session_dirty = true;
+                if was_at_end
+                    && self.state == PlaybackState::Ended
+                    && self.queue.advance_past(&self.hidden)
+                {
+                    self.playing_as = None;
+                    self.variant = MediaVariant::Music;
+                    return self.start_current_track(0, true, events);
+                }
+                self.bump_revision();
+                events.push(CoreEvent::Queue(self.queue_snapshot()));
+                events.push(CoreEvent::Playback(self.playback_snapshot()));
+                Ok(())
+            }
+            RadioQueueDecision::Append => {
+                if !has_eligible {
+                    return Ok(());
+                }
+                let before_len = self.queue.entries.len();
+                let was_at_end = self.queue.add_radio(&seed, eligible_tracks);
+                if self.queue.entries.len() == before_len {
+                    return Ok(());
+                }
+                self.session_dirty = true;
+                if was_at_end
+                    && self.state == PlaybackState::Ended
+                    && self.queue.advance_past(&self.hidden)
+                {
+                    self.playing_as = None;
+                    self.variant = MediaVariant::Music;
+                    return self.start_current_track(0, true, events);
+                }
+                self.bump_revision();
+                events.push(CoreEvent::Queue(self.queue_snapshot()));
+                Ok(())
+            }
+        }
+    }
+
+    fn cmd_fail_radio(&mut self, ask_id: u64) -> Result<(), RejectReason> {
+        if self
+            .pending_radio
+            .as_ref()
+            .is_some_and(|notice| notice.ask == ask_id)
+        {
+            self.pending_radio = None;
+        }
         Ok(())
     }
 
@@ -504,7 +754,9 @@ impl<C: Clock, A: AudioOutput, S: SessionPersistence> PlaybackEngine<C, A, S> {
                 Ok(())
             }
             PlaybackState::Buffering => {
-                // Cancel in-flight buffering so a late Started cannot auto-resume.
+                // Cancel in-flight buffering or waiting-for-fill so neither a late Started nor
+                // a late AppendFillPage can auto-start while paused.
+                self.queue.started();
                 self.stop_loaded_audio_and_fence();
                 self.pending_seek = None;
                 self.state = PlaybackState::Paused;
@@ -537,8 +789,14 @@ impl<C: Clock, A: AudioOutput, S: SessionPersistence> PlaybackEngine<C, A, S> {
         } else {
             position_ms
         };
-        let next_state = if self.state == PlaybackState::Ended {
-            // Seeking out of Ended parks at the sought position so Play resumes from there.
+        let waiting_for_fill = self.state == PlaybackState::Buffering
+            && self.audio_loaded_generation.is_none()
+            && self.queue.fill.as_ref().is_some_and(|f| f.ran_out);
+        let next_state = if self.state == PlaybackState::Ended || waiting_for_fill {
+            // Seeking out of Ended or waiting-for-fill parks at the sought position.
+            if waiting_for_fill {
+                self.queue.started();
+            }
             PlaybackState::Paused
         } else {
             self.state
@@ -578,7 +836,12 @@ impl<C: Clock, A: AudioOutput, S: SessionPersistence> PlaybackEngine<C, A, S> {
         if self.queue.current().is_none() {
             return Err(RejectReason::EmptyQueue);
         }
+        let prev_ran_out = self.queue.fill.as_ref().map(|f| f.ran_out);
         if !self.queue.advance_past(&self.hidden) {
+            // Never leak `fill.ran_out = true` on a rejected Next command.
+            if let (Some(fill), Some(prev)) = (&mut self.queue.fill, prev_ran_out) {
+                fill.ran_out = prev;
+            }
             return Err(RejectReason::InvalidIndex);
         }
         self.playing_as = None;
@@ -696,8 +959,10 @@ impl<C: Clock, A: AudioOutput, S: SessionPersistence> PlaybackEngine<C, A, S> {
             if self.queue.current().is_some() {
                 return self.start_current_track(0, true, events);
             }
-            // Removed the last track: stop audio, fence callbacks, clear track/artwork state.
+            // Removed the last track: stop audio, fence callbacks, clear track/artwork/fill state.
             self.stop_loaded_audio_and_fence();
+            self.queue.fill = None;
+            self.pending_radio = None;
             self.track_epoch = self.track_epoch.wrapping_add(1);
             self.artwork_revision = 0;
             self.artwork_ref = None;
@@ -906,6 +1171,8 @@ impl<C: Clock, A: AudioOutput, S: SessionPersistence> PlaybackEngine<C, A, S> {
                 // True task dismissal: halt audio, invalidate generation so stale callbacks
                 // cannot auto-resume, emit Playback stop event unconditionally, then persist.
                 self.was_playing_before_interruption = false;
+                self.queue.fill = None;
+                self.pending_radio = None;
                 self.stop_loaded_audio_and_fence();
                 self.pending_seek = None;
                 if matches!(
@@ -1037,6 +1304,16 @@ impl<C: Clock, A: AudioOutput, S: SessionPersistence> PlaybackEngine<C, A, S> {
                     self.variant = MediaVariant::Music;
                     return self.start_current_track(0, true, events);
                 }
+                if self.queue.fill.as_ref().is_some_and(|f| f.ran_out) {
+                    // Waiting for subsequent playlist pages (`AppendFillPage`) to arrive.
+                    self.audio_loaded_generation = None;
+                    self.state = PlaybackState::Buffering;
+                    self.position_ms = self.duration_ms;
+                    self.session_dirty = true;
+                    self.bump_revision();
+                    events.push(CoreEvent::Playback(self.playback_snapshot()));
+                    return Ok(());
+                }
                 self.audio_loaded_generation = None;
                 self.state = PlaybackState::Ended;
                 self.position_ms = self.duration_ms;
@@ -1101,6 +1378,7 @@ impl<C: Clock, A: AudioOutput, S: SessionPersistence> PlaybackEngine<C, A, S> {
             self.artwork_ref = None;
         }
         self.pending_seek = None;
+        self.pending_radio = None;
         self.eof_handled_generation = None;
         self.last_error = None;
         self.was_playing_before_interruption = false;

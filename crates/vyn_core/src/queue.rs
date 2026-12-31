@@ -279,12 +279,14 @@ type Fingerprint = (
 
 /// Compare the actual queue at response time to the one the listener selected
 /// radio on. Existing row/instance identity is shared with queue Undo.
-#[cfg(feature = "mobile-queue")]
 #[derive(Clone, PartialEq)]
 pub struct RadioSnapshot {
     entries: Fingerprint,
+    provenance: Vec<(bool, bool)>,
     unshuffled: Option<Vec<String>>,
+    #[cfg(feature = "mobile-queue")]
     mode: MobileShuffle,
+    #[cfg(feature = "mobile-queue")]
     pins: HashSet<String>,
     fill: Option<(String, u64, bool)>,
     repeat: Repeat,
@@ -1347,12 +1349,14 @@ impl Queue {
         before
     }
 
-    #[cfg(feature = "mobile-queue")]
     pub fn radio_snapshot(&self) -> RadioSnapshot {
         RadioSnapshot {
             entries: self.fingerprint(),
+            provenance: self.entries.iter().map(|e| (e.radio, e.queued)).collect(),
             unshuffled: self.unshuffled.clone(),
+            #[cfg(feature = "mobile-queue")]
             mode: self.mobile_shuffle(),
+            #[cfg(feature = "mobile-queue")]
             pins: self.mobile_pins.clone(),
             fill: self
                 .fill
@@ -1471,13 +1475,13 @@ impl Queue {
     /// Radio songs for `seed` join the end, without the seed or songs already queued.
     /// Returns whether the song playing was the last one.
     pub fn add_radio(&mut self, seed: &str, tracks: Vec<Track>) -> bool {
-        let have: std::collections::HashSet<String> =
+        let mut have: std::collections::HashSet<String> =
             self.entries.iter().map(|e| e.track.id.clone()).collect();
         let was_at_end = self.at_end();
         let added: Vec<Track> = tracks
             .into_iter()
             .filter(|t| {
-                t.id != seed && !have.contains(&t.id) && !(self.hide_explicit && t.explicit)
+                t.id != seed && !(self.hide_explicit && t.explicit) && have.insert(t.id.clone())
             })
             .collect();
         self.elsewhere.extend(added.iter().map(|t| t.id.clone()));

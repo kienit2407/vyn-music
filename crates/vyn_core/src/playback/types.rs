@@ -149,6 +149,40 @@ pub enum Command {
         start_index: usize,
         list: Option<QueueList>,
     },
+    /// Start a paginated playlist whose subsequent pages arrive via `AppendFillPage`.
+    /// When `shuffled` is true, all arriving pages mix into the upcoming queue.
+    PlayTracksFilling {
+        tracks: Vec<Track>,
+        start_index: usize,
+        list: Option<QueueList>,
+        fill_id: String,
+        load_id: u64,
+        shuffled: bool,
+    },
+    /// Deliver the next page of tracks for an active `PlayTracksFilling` load.
+    AppendFillPage {
+        fill_id: String,
+        load_id: u64,
+        tracks: Vec<Track>,
+        more: bool,
+    },
+    /// Request radio from `seed`. When `keep_current` is true and `seed` is already the
+    /// current song, playback continues uninterrupted without bumping audio generation.
+    StartRadio {
+        ask_id: u64,
+        seed: Track,
+        keep_current: bool,
+    },
+    /// Deliver radio suggestions for an in-flight `StartRadio` request.
+    ApplyRadio {
+        ask_id: u64,
+        seed: String,
+        tracks: Vec<Track>,
+    },
+    /// Notify that an in-flight `StartRadio` request failed or was cancelled.
+    FailRadio {
+        ask_id: u64,
+    },
     Play,
     Pause,
     TogglePlayPause,
