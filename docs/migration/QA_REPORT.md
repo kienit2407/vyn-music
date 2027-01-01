@@ -1228,3 +1228,32 @@ Riverpod controllers, and Flutter UI with zero dead/unwired helpers:
 | `flutter analyze --no-pub` (all Commit `[54]` modified/new files) | **0 issues** |
 | `flutter test --no-pub` (Commit `[54]` E2E + Search/Details/Player/Downloads/Lyrics regression suites, 6-viewport QA matrix, 0 rebuilds at 10 Hz) | **100% PASS** (`10/10` new E2E + `32/32` & `16/16` regression suites; note 2 unrelated `phase11_settings_*` tests in working tree belong to parallel uncommitted Google Cookie branch) |
 | `python3 docs/migration/verify_phase0.py` | **21/21 PASS** |
+
+## [55]–[56] Google Full-Cookie Parity, Spotify ⇄ YouTube Music Transfer/Sync & Zero-Failure Host Suite
+
+Completed Google full-cookie sign-in parity, full Spotify → YouTube Music read/transfer/review/resume/sync
+engine, widgets-only UI (zero Material imports across `flutter_app/lib/`), and cleared the last two
+`320×568 @2.0x` Settings About overflow failures so the entire host test suite is 100% green:
+- **Google / YouTube Music sign-in (`crates/vyn_core/src/account.rs` + `settings_account_widgets.dart`):**
+  - `kGoogleSignInUrl` uses `service=youtube&continue=https%3A%2F%2Fmusic.youtube.com%2F`, auto-harvests on `music.youtube.com` with `Done` fallback, and preserves the full non-empty domain cookie header for authenticated InnerTube calls.
+- **Spotify ⇄ YouTube Music (`crates/vyn_core/src/spotify.rs`, `transfer.rs`, `ytmapi.rs` + `vyn_bridge` + `SpotifyTransferScreen` + `Settings › Connections`):**
+  - TOTP + client token + persisted GraphQL hash cache, `SpotifySession`, `TransferJob` background matching + progress resume file + doubtful-match review + `SpotifySyncRecord` persistence + `compute_sync_diff`.
+  - Widgets-only `SpotifyTransferScreen` (zero `package:flutter/material.dart`), Spotify `sp_dc` cookie paste & InAppWebView (`accounts.spotify.com` → `open.spotify.com`), public playlist links usable without sign-in, live progress/pause/cancel, review keep/skip, resume banner, Sync toggle, and live `Settings › Connections` Spotify card.
+- **Settings `320×568 @2.0x` Overflow Closure (`settings_system_panes.dart`):**
+  - Wrapped `'Copy bug report log'` inside `Flexible` so all 19 Settings tabs pass at `320×568 @2.0x` High Contrast with zero overflow.
+
+| Check | Result |
+|---|---|
+| `cargo test --manifest-path crates/vyn_core/Cargo.toml --lib` | **150/150 PASS** (zero warnings) |
+| `cargo test --manifest-path crates/vyn_bridge/Cargo.toml --lib` | **1/1 PASS** (zero warnings) |
+| `grep` Material/Cupertino imports in `flutter_app/lib/` | **0 occurrences** |
+| `flutter analyze --no-pub` (full `flutter_app`) | **0 issues** |
+| `flutter test --no-pub` (entire suite, all 26 test files) | **215/215 PASS, 0 failures** (1 FFI `.dylib` test skipped on non-CI host) |
+| `python3 docs/migration/verify_phase0.py` | **21/21 PASS** |
+
+### Real-Device QA Checklist (Cần kiểm thử trên thiết bị thật Android & iOS)
+Các hạng mục dưới đây không thể xác minh chỉ bằng host unit/widget test và cần kiểm tra khi build lên thiết bị thật:
+1. **Build & Packaging:** Android split-ABI APK/AAB (`arm64-v8a` + `armeabi-v7a`, API 26+) và iOS Xcode Archive/signing (iOS 17.0+).
+2. **Live WebView & Network Flows:** Đăng nhập Google InAppWebView → kiểm tra tạo playlist/like thật trên YouTube Music; đăng nhập Spotify InAppWebView (`sp_dc`) → đọc library & transfer/resume thật; kiểm tra Last.fm/ListenBrainz scrobble thật.
+3. **Native OS Channels:** Android `MediaSession` / iOS `MPRemoteCommandCenter` (màn hình khóa, tai nghe Bluetooth, audio focus interruption), native PiP trên Android/iOS, chuyển đầu ra Speaker ⇄ Bluetooth ⇄ AirPlay/Chromecast mDNS trên mạng LAN, và thu micro thật cho SongRec (`/recognize`).
+4. **Performance & Hardware UI:** Đo 60/120 Hz frame pacing, nhiệt độ/pin khi phát nền, Liquid Glass / iOS 26 `UIGlassEffect`, và bản lề màn hình gập vật lý (Foldable hinge).

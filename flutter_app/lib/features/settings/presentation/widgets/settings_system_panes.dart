@@ -525,11 +525,15 @@ class AboutSettingsPane extends ConsumerWidget {
                         excludeFromSemantics: true,
                       ),
                       const SizedBox(width: 8),
-                      Text(
-                        'Copy bug report log',
-                        style: theme.typography.bodySmall.copyWith(
-                          color: theme.colors.textPrimary,
-                          fontWeight: FontWeight.w600,
+                      Flexible(
+                        child: Text(
+                          'Copy bug report log',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.typography.bodySmall.copyWith(
+                            color: theme.colors.textPrimary,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     ],

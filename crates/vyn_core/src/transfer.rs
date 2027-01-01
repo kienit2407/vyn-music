@@ -1741,6 +1741,58 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn sync_diff_returns_only_newly_added_spotify_tracks() {
+        let mut t1 = track("Song One", &["Artist A"]);
+        t1.uri = Some("spotify:track:1".into());
+        let mut t2 = track("Song Two", &["Artist B"]);
+        t2.uri = Some("spotify:track:2".into());
+        let mut t3 = track("Song Three", &["Artist C"]);
+        t3.uri = Some("spotify:track:3".into());
+
+        let existing_yt: HashSet<String> = ["yt_1".to_owned()].into_iter().collect();
+        let mut known_map = std::collections::HashMap::new();
+        known_map.insert("spotify:track:1".to_owned(), "yt_1".to_owned());
+        known_map.insert("spotify:track:2".to_owned(), "yt_removed".to_owned());
+
+        // t1 is already on YTM (`yt_1`), t2 was removed from YTM (not in existing_yt),
+        // t3 is brand new -> sync diff returns [t2, t3] without duplicating t1.
+        let diff = compute_sync_diff(&[t1, t2.clone(), t3.clone(), t3.clone()], &existing_yt, &known_map);
+        assert_eq!(diff.len(), 2);
+        assert_eq!(diff[0].name, "Song Two");
+        assert_eq!(diff[1].name, "Song Three");
+    }
+}
+
+/// Computes the ordered list of Spotify tracks that need to be added to keep a
+/// previously transferred YouTube Music playlist in sync with its Spotify source.
+pub fn compute_sync_diff(
+    spotify_tracks: &[spotify::SpotifyTrack],
+    existing_yt_ids: &HashSet<String>,
+    known_uri_to_yt_id: &std::collections::HashMap<String, String>,
+) -> Vec<spotify::SpotifyTrack> {
+    let mut seen_keys = HashSet::new();
+    let mut missing = Vec::new();
+    for track in spotify_tracks {
+        let dedup_key = track.uri.clone().unwrap_or_else(|| {
+            format!(
+                "{}|{}",
+                track.name.to_lowercase(),
+                track.artists.join(",").to_lowercase()
+            )
+        });
+        if !seen_keys.insert(dedup_key.clone()) {
+            continue;
+        }
+        if let Some(yt_id) = known_uri_to_yt_id.get(&dedup_key)
+            && existing_yt_ids.contains(yt_id)
+        {
+            continue;
+        }
+        missing.push(track.clone());
+    }
+    missing
 }
 
 /// File storing playlists opted into continuous Spotify → YouTube Music sync.
