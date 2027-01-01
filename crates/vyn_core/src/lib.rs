@@ -1,6 +1,7 @@
 //! Vyn core domain and headless single-owner playback runtime.
 #![forbid(unsafe_code)]
 
+pub mod account;
 pub mod casting;
 pub mod hidden;
 pub mod innertube;
@@ -18,4 +19,7 @@ pub mod session;
 pub mod shuffle;
 pub mod sound_profile;
 pub mod sponsorblock;
+pub mod transfer;
+pub mod spotify;
 pub mod storage;
+pub mod ytmapi;

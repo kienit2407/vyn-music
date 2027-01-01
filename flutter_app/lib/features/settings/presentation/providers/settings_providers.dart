@@ -3,6 +3,7 @@ import 'dart:ui' show Brightness;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../app/providers/core_providers.dart';
 import '../../../../design_system/design_system.dart';
 import '../../../library/presentation/providers/library_providers.dart';
 import '../../../player/domain/entities/advanced_player_entities.dart';
@@ -114,6 +115,9 @@ final settingsControllerProvider =
         },
         applyAppIcon: (option) =>
             ref.read(appIconPlatformBridgeProvider).apply(option),
+        signInWithCookie: (cookie) =>
+            ref.read(coreGatewayProvider).signInWithCookie(cookie),
+        signOutCore: () => ref.read(coreGatewayProvider).signOutAccount(),
       );
       final initialSnapshot = ref.watch(settingsInitialSnapshotProvider);
       final controller = SettingsController(

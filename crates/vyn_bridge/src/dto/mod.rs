@@ -39,6 +39,15 @@ pub struct SessionInfoDto {
     pub queue: QueueSnapshotDto,
 }
 
+/// Secret-free account session view for the FRB boundary (never carries cookies).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountStatusDto {
+    pub signed_in: bool,
+    pub display_name: Option<String>,
+    pub handle: Option<String>,
+    pub account_id: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LinkDto {
     pub name: String,
@@ -992,6 +1001,307 @@ impl From<ImportReport> for PlaylistImportReportDto {
             playlist: PortablePlaylistDto::from(&r.playlist),
             skipped_uris: r.skipped_uris as u64,
             skipped_entries: r.skipped_entries as u64,
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Spotify → YouTube Music transfer
+// ---------------------------------------------------------------------------
+
+use vyn_core::spotify::{LibraryEntry, Source as SpotifySource};
+use vyn_core::transfer::{AccountState, Decision, Dest, JobView, Phase, Resumable, Search, Summary};
+
+/// One playlist (or Liked Songs) in the signed-in Spotify library.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpotifyLibraryEntryDto {
+    /// `"playlist"` or `"liked"`.
+    pub kind: String,
+    /// The playlist id, or `"liked"` for Liked Songs.
+    pub id: String,
+    pub name: String,
+    pub owner: String,
+    pub count: Option<u64>,
+    pub art: Option<String>,
+}
+
+impl From<&LibraryEntry> for SpotifyLibraryEntryDto {
+    fn from(e: &LibraryEntry) -> Self {
+        Self {
+            kind: match e.source {
+                SpotifySource::Liked => "liked".into(),
+                SpotifySource::Playlist(_) => "playlist".into(),
+            },
+            id: e.source.key().to_owned(),
+            name: e.name.clone(),
+            owner: e.owner.clone(),
+            count: e.count.map(|c| c as u64),
+            art: e.art.clone(),
+        }
+    }
+}
+
+/// The Spotify sign-in state and library, for the transfer page.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SpotifyAccountDto {
+    pub signed_in: bool,
+    /// The library is being read.
+    pub loading: bool,
+    /// Why the last read failed, if it did.
+    pub failed: Option<String>,
+    pub name: Option<String>,
+    pub library: Vec<SpotifyLibraryEntryDto>,
+}
+
+impl From<&AccountState> for SpotifyAccountDto {
+    fn from(s: &AccountState) -> Self {
+        match s {
+            AccountState::Unknown => Self {
+                signed_in: false,
+                loading: false,
+                failed: None,
+                name: None,
+                library: Vec::new(),
+            },
+            AccountState::SignedOut => Self {
+                signed_in: false,
+                loading: false,
+                failed: None,
+                name: None,
+                library: Vec::new(),
+            },
+            AccountState::Loading => Self {
+                signed_in: true,
+                loading: true,
+                failed: None,
+                name: None,
+                library: Vec::new(),
+            },
+            AccountState::SignedIn { name, library } => Self {
+                signed_in: true,
+                loading: false,
+                failed: None,
+                name: Some(name.clone()),
+                library: library.iter().map(SpotifyLibraryEntryDto::from).collect(),
+            },
+            AccountState::Failed(msg) => Self {
+                signed_in: true,
+                loading: false,
+                failed: Some(msg.clone()),
+                name: None,
+                library: Vec::new(),
+            },
+        }
+    }
+}
+
+/// One song the user has to pick for during the review.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TransferDoubtDto {
+    /// Index into the job's track list.
+    pub index: u64,
+    pub title: String,
+    pub artists: Vec<String>,
+    pub art: Option<String>,
+    /// The alternatives found for it, as YouTube Music tracks.
+    pub candidates: Vec<TrackDto>,
+    /// Which candidates are videos rather than songs.
+    pub videos: Vec<bool>,
+    /// `"keep"`, `"pick"`, or `"skip"`, once decided.
+    pub decision: Option<String>,
+    /// Which candidate was picked, when the decision is `"pick"`.
+    pub pick: Option<u64>,
+    /// The alternatives are still being searched.
+    pub loading: bool,
+}
+
+impl From<&vyn_core::transfer::DoubtView> for TransferDoubtDto {
+    fn from(d: &vyn_core::transfer::DoubtView) -> Self {
+        Self {
+            index: d.index as u64,
+            title: String::new(),
+            artists: Vec::new(),
+            art: None,
+            candidates: d.candidates.iter().map(TrackDto::from).collect(),
+            videos: d.videos.clone(),
+            decision: d.decision.map(|dec| match dec {
+                Decision::Keep => "keep".to_owned(),
+                Decision::Pick(_) => "pick".to_owned(),
+                Decision::Skip => "skip".to_owned(),
+            }),
+            pick: d.decision.and_then(|dec| match dec {
+                Decision::Pick(k) => Some(k as u64),
+                _ => None,
+            }),
+            loading: d.loading,
+        }
+    }
+}
+
+/// What a finished transfer did.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TransferSummaryDto {
+    pub added: u64,
+    /// Songs that matched the same YouTube Music song as an earlier one.
+    pub duplicates: u64,
+    /// Liked Music only: songs that were liked already.
+    pub already: u64,
+    pub playlists: Vec<String>,
+    pub elapsed_secs: u64,
+}
+
+impl From<&Summary> for TransferSummaryDto {
+    fn from(s: &Summary) -> Self {
+        Self {
+            added: s.added as u64,
+            duplicates: s.duplicates as u64,
+            already: s.already as u64,
+            playlists: s.playlists.clone(),
+            elapsed_secs: s.elapsed.as_secs(),
+        }
+    }
+}
+
+/// The running or finished transfer, for the UI to read each frame.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TransferJobDto {
+    /// `reading`, `searching`, `checking`, `review`, `saving`, `done`, or `failed`.
+    pub phase: String,
+    /// Why it failed, when the phase is `failed`.
+    pub failed: Option<String>,
+    pub name: String,
+    /// `"playlist"` or `"liked"`.
+    pub source_kind: String,
+    pub source_id: String,
+    /// `"playlist"` or `"liked"`.
+    pub dest_kind: String,
+    /// The new playlist's name, when the destination is a playlist.
+    pub dest_name: Option<String>,
+    /// Spotify songs read, of the total.
+    pub read_done: u64,
+    pub read_total: u64,
+    pub read_secs: Option<f32>,
+    /// Seconds left in the search, from the pace so far.
+    pub eta_secs: Option<u64>,
+    pub found: u64,
+    pub unsure: u64,
+    pub missing: u64,
+    pub skipped: u64,
+    pub doubts: Vec<TransferDoubtDto>,
+    /// Liking or adding: done, of the total.
+    pub saving_done: u64,
+    pub saving_total: u64,
+    /// Liking again the songs YouTube Music dropped: done, of how many.
+    pub redo_done: Option<u64>,
+    pub redo_total: Option<u64>,
+    pub summary: Option<TransferSummaryDto>,
+    pub paused: bool,
+    /// The Spotify playlist's cover.
+    pub art: Option<String>,
+}
+
+impl From<&JobView> for TransferJobDto {
+    fn from(j: &JobView) -> Self {
+        let count = |f: fn(&Search) -> bool| j.results.iter().filter(|r| f(r)).count() as u64;
+        Self {
+            phase: match &j.phase {
+                Phase::Reading => "reading".into(),
+                Phase::Searching => "searching".into(),
+                Phase::Checking => "checking".into(),
+                Phase::Review => "review".into(),
+                Phase::Saving => "saving".into(),
+                Phase::Done => "done".into(),
+                Phase::Failed(_) => "failed".into(),
+            },
+            failed: match &j.phase {
+                Phase::Failed(msg) => Some(msg.clone()),
+                _ => None,
+            },
+            name: j.name.clone(),
+            source_kind: match j.source {
+                SpotifySource::Liked => "liked".into(),
+                SpotifySource::Playlist(_) => "playlist".into(),
+            },
+            source_id: j.source.key().to_owned(),
+            dest_kind: match j.dest {
+                Dest::Liked => "liked".into(),
+                Dest::Playlist(_) => "playlist".into(),
+            },
+            dest_name: match &j.dest {
+                Dest::Playlist(name) => Some(name.clone()),
+                Dest::Liked => None,
+            },
+            read_done: j.read.0 as u64,
+            read_total: j.read.1 as u64,
+            read_secs: j.read_secs,
+            eta_secs: j.eta,
+            found: count(|r| matches!(r, Search::Found(_))),
+            unsure: count(|r| matches!(r, Search::Unsure(_))),
+            missing: count(|r| matches!(r, Search::Missing)),
+            skipped: count(|r| matches!(r, Search::Skipped)),
+            doubts: j
+                .doubts
+                .iter()
+                .map(|d| {
+                    let mut dto = TransferDoubtDto::from(d);
+                    if let Some(t) = j.tracks.get(d.index) {
+                        dto.title = t.name.clone();
+                        dto.artists = t.artists.clone();
+                        dto.art = t.art.clone();
+                    }
+                    dto
+                })
+                .collect(),
+            saving_done: j.saving.0 as u64,
+            saving_total: j.saving.1 as u64,
+            redo_done: j.redo.map(|r| r.0 as u64),
+            redo_total: j.redo.map(|r| r.1 as u64),
+            summary: j.summary.as_ref().map(TransferSummaryDto::from),
+            paused: j.paused,
+            art: j.art.clone(),
+        }
+    }
+}
+
+/// A pasted playlist link and what it turned out to be.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TransferLookupDto {
+    pub link: String,
+    pub entry: Option<SpotifyLibraryEntryDto>,
+    pub error: Option<String>,
+}
+
+/// A transfer that stopped part way and can be picked up again.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TransferResumableDto {
+    pub source_kind: String,
+    pub source_id: String,
+    pub name: String,
+    pub dest_kind: String,
+    pub dest_name: Option<String>,
+    pub searched: u64,
+    pub total: u64,
+}
+
+impl From<&Resumable> for TransferResumableDto {
+    fn from(r: &Resumable) -> Self {
+        Self {
+            source_kind: match r.source {
+                SpotifySource::Liked => "liked".into(),
+                SpotifySource::Playlist(_) => "playlist".into(),
+            },
+            source_id: r.source.key().to_owned(),
+            name: r.name.clone(),
+            dest_kind: match r.dest {
+                Dest::Liked => "liked".into(),
+                Dest::Playlist(_) => "playlist".into(),
+            },
+            dest_name: match &r.dest {
+                Dest::Playlist(name) => Some(name.clone()),
+                Dest::Liked => None,
+            },
+            searched: r.searched as u64,
+            total: r.total as u64,
         }
     }
 }

@@ -350,6 +350,202 @@ class FrbCoreGateway implements CoreGateway {
   @override
   Future<bool> shutdown() => _guard(api.frbShutdown);
 
+  @override
+  Future<AccountStatusEntity> signInWithCookie(String cookie) => _guard(() async {
+        final status = await api.frbSignInWithCookie(cookie: cookie);
+        return _mapAccount(status);
+      });
+
+  @override
+  Future<AccountStatusEntity> signOutAccount() => _guard(() async {
+        final status = await api.frbSignOut();
+        return _mapAccount(status);
+      });
+
+  @override
+  Future<AccountStatusEntity> accountStatus() => _guard(() async {
+        final status = await api.frbAccountStatus();
+        return _mapAccount(status);
+      });
+
+  static AccountStatusEntity _mapAccount(api.FrbAccountStatus status) => AccountStatusEntity(
+        signedIn: status.signedIn,
+        displayName: status.displayName,
+        handle: status.handle,
+        accountId: status.accountId,
+      );
+
+  // --- Spotify → YouTube Music transfer ---
+
+  @override
+  Future<SpotifyAccountEntity> spotifyAccount() => _guard(() async => _mapSpotifyAccount(
+        await api.frbSpotifyAccount(),
+      ));
+
+  @override
+  Future<SpotifyAccountEntity> spotifySetCookie(String? cookie) => _guard(() async =>
+      _mapSpotifyAccount(await api.frbSpotifySetCookie(cookie: cookie)));
+
+  @override
+  Future<TransferLookupEntity?> spotifyLookup(String link) => _guard(() async {
+        final l = await api.frbSpotifyLookup(link: link);
+        return l == null ? null : _mapLookup(l);
+      });
+
+  @override
+  Future<void> transferStart({
+    required String sourceKind,
+    required String sourceId,
+    required String destKind,
+    String? destName,
+    bool resume = false,
+  }) =>
+      _guard(
+        () async => api.frbTransferStart(
+          sourceKind: sourceKind,
+          sourceId: sourceId,
+          destKind: destKind,
+          destName: destName,
+          resume: resume,
+        ),
+      );
+
+  @override
+  Future<TransferJobEntity?> transferJob() => _guard(() async {
+        final j = await api.frbTransferJob();
+        return j == null ? null : _mapJob(j);
+      });
+
+  @override
+  Future<TransferResumableEntity?> transferResumable() => _guard(() async {
+        final r = await api.frbTransferResumable();
+        return r == null ? null : _mapResumable(r);
+      });
+
+  @override
+  Future<void> transferDecide({
+    required int index,
+    required String decision,
+    int? pick,
+  }) =>
+      _guard(
+        () async => api.frbTransferDecide(
+          index: index,
+          decision: decision,
+          pick: pick,
+        ),
+      );
+
+  @override
+  Future<void> transferCancel() => _guard(api.frbTransferCancel);
+
+  @override
+  Future<void> transferSetPaused(bool paused) =>
+      _guard(() async => api.frbTransferSetPaused(paused: paused));
+
+  @override
+  Future<void> transferFinishReview() => _guard(api.frbTransferFinishReview);
+
+  @override
+  Future<void> transferDismiss() => _guard(api.frbTransferDismiss);
+
+  @override
+  Future<void> transferDiscard({
+    required String sourceKind,
+    required String sourceId,
+  }) =>
+      _guard(
+        () async => api.frbTransferDiscard(
+          sourceKind: sourceKind,
+          sourceId: sourceId,
+        ),
+      );
+
+  static SpotifyAccountEntity _mapSpotifyAccount(api.FrbSpotifyAccount a) =>
+      SpotifyAccountEntity(
+        signedIn: a.signedIn,
+        loading: a.loading,
+        failed: a.failed,
+        name: a.name,
+        library: a.library_.map(_mapLibraryEntry).toList(growable: false),
+      );
+
+  static SpotifyLibraryEntity _mapLibraryEntry(api.FrbSpotifyLibraryEntry e) =>
+      SpotifyLibraryEntity(
+        kind: e.kind,
+        id: e.id,
+        name: e.name,
+        owner: e.owner,
+        count: e.count?.toInt(),
+        art: e.art,
+      );
+
+  static TransferLookupEntity _mapLookup(api.FrbTransferLookup l) =>
+      TransferLookupEntity(
+        link: l.link,
+        entry: l.entry == null ? null : _mapLibraryEntry(l.entry!),
+        error: l.error,
+      );
+
+  static TransferResumableEntity _mapResumable(api.FrbTransferResumable r) =>
+      TransferResumableEntity(
+        sourceKind: r.sourceKind,
+        sourceId: r.sourceId,
+        name: r.name,
+        destKind: r.destKind,
+        destName: r.destName,
+        searched: r.searched.toInt(),
+        total: r.total.toInt(),
+      );
+
+  static TransferJobEntity _mapJob(api.FrbTransferJob j) => TransferJobEntity(
+        phase: j.phase,
+        failed: j.failed,
+        name: j.name,
+        sourceKind: j.sourceKind,
+        sourceId: j.sourceId,
+        destKind: j.destKind,
+        destName: j.destName,
+        readDone: j.readDone.toInt(),
+        readTotal: j.readTotal.toInt(),
+        readSecs: j.readSecs,
+        etaSecs: j.etaSecs?.toInt(),
+        found: j.found.toInt(),
+        unsure: j.unsure.toInt(),
+        missing: j.missing.toInt(),
+        skipped: j.skipped.toInt(),
+        doubts: j.doubts.map(_mapDoubt).toList(growable: false),
+        savingDone: j.savingDone.toInt(),
+        savingTotal: j.savingTotal.toInt(),
+        redoDone: j.redoDone?.toInt(),
+        redoTotal: j.redoTotal?.toInt(),
+        summary: j.summary == null
+            ? null
+            : TransferSummaryEntity(
+                added: j.summary!.added.toInt(),
+                duplicates: j.summary!.duplicates.toInt(),
+                already: j.summary!.already.toInt(),
+                playlists: j.summary!.playlists,
+                elapsedSecs: j.summary!.elapsedSecs.toInt(),
+              ),
+        paused: j.paused,
+        art: j.art,
+      );
+
+  static TransferDoubtEntity _mapDoubt(api.FrbTransferDoubt d) =>
+      TransferDoubtEntity(
+        index: d.index.toInt(),
+        title: d.title,
+        artists: d.artists,
+        art: d.art,
+        candidates:
+            d.candidates.map(_mapTrack).toList(growable: false),
+        videos: d.videos,
+        decision: d.decision,
+        pick: d.pick?.toInt(),
+        loading: d.loading,
+      );
+
   // --- Mappers ---
 
   static api.FrbTrack _toFrbTrack(TrackEntity t) => api.FrbTrack(

@@ -179,5 +179,209 @@ class FakeCoreGateway implements CoreGateway {
   Future<bool> shutdown() async => true;
 
   Future<void> dispose() => _controller.close();
+
+  // --- Settable Spotify & Transfer test fixtures ---
+  SpotifyAccountEntity spotifyAccountState =
+      const SpotifyAccountEntity.signedOut();
+  List<SpotifyLibraryEntity> spotifyLibraryFixtures = const [
+    SpotifyLibraryEntity(
+      kind: 'liked',
+      id: 'liked',
+      name: 'Liked Songs',
+      count: 42,
+    ),
+    SpotifyLibraryEntity(
+      kind: 'playlist',
+      id: 'pl_sp_1',
+      name: 'Late Night Vinyl',
+      count: 18,
+    ),
+  ];
+  final List<String?> recordedSpotifyCookies = <String?>[];
+  TransferLookupEntity? scriptedLookup;
+  TransferJobEntity? scriptedTransferJob;
+  TransferResumableEntity? scriptedResumable;
+  bool lastTransferWasResume = false;
+  String? lastTransferDestName;
+  final Map<int, String> recordedReviewDecisions = <int, String>{};
+
+  @override
+  Future<SpotifyAccountEntity> spotifyAccount() async => spotifyAccountState;
+
+  @override
+  Future<SpotifyAccountEntity> spotifySetCookie(String? cookie) async {
+    recordedSpotifyCookies.add(cookie);
+    if (cookie == null || cookie.trim().isEmpty) {
+      spotifyAccountState = const SpotifyAccountEntity.signedOut();
+    } else {
+      spotifyAccountState = SpotifyAccountEntity(
+        signedIn: true,
+        name: 'Kien Spotify',
+        library: spotifyLibraryFixtures,
+      );
+    }
+    return spotifyAccountState;
+  }
+
+  @override
+  Future<TransferLookupEntity?> spotifyLookup(String link) async =>
+      scriptedLookup ??
+      TransferLookupEntity(
+        link: link,
+        entry: const SpotifyLibraryEntity(
+          kind: 'playlist',
+          id: 'pl_public_1',
+          name: 'Public Chill Mix',
+          count: 12,
+        ),
+      );
+
+  @override
+  Future<void> transferStart({
+    required String sourceKind,
+    required String sourceId,
+    required String destKind,
+    String? destName,
+    bool resume = false,
+  }) async {
+    lastTransferWasResume = resume;
+    lastTransferDestName = destName;
+    if (resume) {
+      scriptedResumable = null;
+      scriptedTransferJob = TransferJobEntity(
+        phase: 'done',
+        name: destName ?? 'Resumed Mix',
+        sourceKind: sourceKind,
+        sourceId: sourceId,
+        destKind: destKind,
+        destName: destName,
+        summary: const TransferSummaryEntity(
+          added: 12,
+          playlists: ['ytm_pl_resumed'],
+          elapsedSecs: 4,
+        ),
+      );
+      return;
+    }
+    scriptedTransferJob ??= TransferJobEntity(
+      phase: 'review',
+      name: destName ?? 'Late Night Vinyl',
+      sourceKind: sourceKind,
+      sourceId: sourceId,
+      destKind: destKind,
+      destName: destName,
+      found: 11,
+      unsure: 1,
+      doubts: const [
+        TransferDoubtEntity(
+          index: 0,
+          title: 'Midnight Groove (Remastered)',
+          artists: ['Vyn Studio Ensemble'],
+          candidates: [
+            TrackEntity(id: 'yt_1', title: 'Midnight Groove'),
+          ],
+        ),
+      ],
+    );
+  }
+
+  @override
+  Future<TransferJobEntity?> transferJob() async => scriptedTransferJob;
+
+  @override
+  Future<TransferResumableEntity?> transferResumable() async =>
+      scriptedResumable;
+
+  @override
+  Future<void> transferDecide({
+    required int index,
+    required String decision,
+    int? pick,
+  }) async {
+    recordedReviewDecisions[index] = decision;
+    final job = scriptedTransferJob;
+    if (job != null) {
+      scriptedTransferJob = TransferJobEntity(
+        phase: job.phase,
+        name: job.name,
+        sourceKind: job.sourceKind,
+        sourceId: job.sourceId,
+        destKind: job.destKind,
+        destName: job.destName,
+        found: job.found,
+        unsure: job.unsure,
+        doubts: [
+          for (final d in job.doubts)
+            if (d.index == index)
+              TransferDoubtEntity(
+                index: d.index,
+                title: d.title,
+                artists: d.artists,
+                candidates: d.candidates,
+                decision: decision,
+                pick: pick,
+              )
+            else
+              d,
+        ],
+      );
+    }
+  }
+
+  @override
+  Future<void> transferCancel() async {
+    scriptedTransferJob = null;
+  }
+
+  @override
+  Future<void> transferSetPaused(bool paused) async {
+    final job = scriptedTransferJob;
+    if (job != null) {
+      scriptedTransferJob = TransferJobEntity(
+        phase: job.phase,
+        name: job.name,
+        paused: paused,
+      );
+    }
+  }
+
+  @override
+  Future<void> transferFinishReview() async {
+    final job = scriptedTransferJob;
+    scriptedTransferJob = TransferJobEntity(
+      phase: 'done',
+      name: job?.name ?? 'Transferred Playlist',
+      summary: const TransferSummaryEntity(
+        added: 12,
+        playlists: ['ytm_pl_created_1'],
+        elapsedSecs: 6,
+      ),
+    );
+  }
+
+  @override
+  Future<void> transferDismiss() async {
+    scriptedTransferJob = null;
+  }
+
+  @override
+  Future<void> transferDiscard({
+    required String sourceKind,
+    required String sourceId,
+  }) async {
+    scriptedResumable = null;
+  }
+
+  @override
+  Future<AccountStatusEntity> signInWithCookie(String cookie) async =>
+      const AccountStatusEntity.signedOut();
+
+  @override
+  Future<AccountStatusEntity> signOutAccount() async =>
+      const AccountStatusEntity.signedOut();
+
+  @override
+  Future<AccountStatusEntity> accountStatus() async =>
+      const AccountStatusEntity.signedOut();
 }
 

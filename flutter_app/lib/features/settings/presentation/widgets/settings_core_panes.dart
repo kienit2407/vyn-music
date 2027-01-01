@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../../../app/router/app_router.dart';
 import '../../../../design_system/design_system.dart';
 import '../../../audio/presentation/controllers/audio_dsp_controller.dart';
 import '../../../audio/presentation/providers/audio_dsp_providers.dart';
@@ -11,6 +13,7 @@ import '../../../downloads/presentation/controllers/downloads_controller.dart';
 import '../../../downloads/presentation/providers/downloads_providers.dart';
 import '../../../integrations/presentation/controllers/integrations_controller.dart';
 import '../../../integrations/presentation/providers/integrations_providers.dart';
+import '../../../transfer/presentation/providers/spotify_transfer_providers.dart';
 import '../../../library/domain/entities/library_entities.dart';
 import '../../../library/presentation/providers/library_providers.dart';
 import '../../../lyrics/presentation/controllers/lyrics_controller.dart';
@@ -20,6 +23,7 @@ import '../../domain/entities/settings_preferences.dart';
 import '../../domain/entities/settings_tab.dart';
 import '../controllers/settings_controller.dart';
 import '../providers/settings_providers.dart';
+import 'settings_account_widgets.dart';
 import 'settings_common_widgets.dart';
 import 'settings_customization_panes.dart';
 import 'settings_system_panes.dart';
@@ -59,7 +63,6 @@ class SettingsDetailPane extends ConsumerWidget {
         spec: spec,
         uiState: uiState,
         controller: controller,
-        entitlement: ref.watch(accountOAuthEntitlementProvider),
       ),
       SettingsTabKind.connections => _ConnectionsPane(
         uiState: uiState,
@@ -137,13 +140,11 @@ class _AccountPane extends StatelessWidget {
     required this.spec,
     required this.uiState,
     required this.controller,
-    required this.entitlement,
   });
 
   final SettingsTabDescriptor spec;
   final SettingsUiState uiState;
   final SettingsController controller;
-  final AccountAuthEntitlement entitlement;
 
   @override
   Widget build(BuildContext context) {
@@ -157,7 +158,7 @@ class _AccountPane extends StatelessWidget {
       children: [
         const SettingsSectionHeading(
           title: 'Account status',
-          subtitle: 'Official OAuth session and device-local isolation',
+          subtitle: 'Google session and device-local isolation',
         ),
         DecoratedBox(
           decoration: BoxDecoration(
@@ -229,16 +230,31 @@ class _AccountPane extends StatelessWidget {
           tone: SettingsBannerTone.policy,
         ),
         const SizedBox(height: 16),
-        if (!account.isSignedIn)
+        if (!account.isSignedIn) ...[
           _SettingsPillButton(
-            key: const Key('settings-account-signin'),
-            label: 'Sign in with official OAuth',
-            semanticLabel: 'Sign in with official OAuth',
-            enabled:
-                entitlement == AccountAuthEntitlement.authorizedOfficialOAuth,
-            onPressed: controller.requestOfficialOAuthSignIn,
-          )
-        else ...[
+            key: const Key('settings-account-signin-cookie'),
+            label: 'Sign in with cookie',
+            semanticLabel: 'Sign in with a pasted Google session cookie',
+            enabled: true,
+            onPressed: () async {
+              final cookie = await showCookiePasteDialog(context);
+              if (cookie == null) return;
+              await controller.signInWithCookie(cookie);
+            },
+          ),
+          const SizedBox(height: 8),
+          _SettingsPillButton(
+            key: const Key('settings-account-signin-webview'),
+            label: 'Sign in with Google',
+            semanticLabel: 'Sign in with Google in an in-app webview',
+            enabled: true,
+            onPressed: () async {
+              final cookie = await showGoogleWebviewSignIn(context);
+              if (cookie == null) return;
+              await controller.signInWithCookie(cookie);
+            },
+          ),
+        ] else ...[
           if (!uiState.pendingSignOutConfirmation)
             _SettingsPillButton(
               key: const Key('settings-account-signout'),
@@ -264,7 +280,7 @@ class _AccountPane extends StatelessWidget {
                   children: [
                     ExcludeSemantics(
                       child: Text(
-                        'Sign out of the official OAuth session? '
+                        'Sign out of the Google session? '
                         'Device-local saves, downloads, and cache stay '
                         'untouched on this device.',
                         style: theme.typography.body.copyWith(color: titleInk),
@@ -316,7 +332,7 @@ class _AccountPane extends StatelessWidget {
 
 // ---- Connections ------------------------------------------------------------
 
-class _ConnectionsPane extends StatelessWidget {
+class _ConnectionsPane extends ConsumerWidget {
   const _ConnectionsPane({
     required this.uiState,
     required this.controller,
@@ -326,8 +342,12 @@ class _ConnectionsPane extends StatelessWidget {
   final SettingsController controller;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = VynTheme.of(context);
+    final spotifyState = ref.watch(spotifyTransferControllerProvider);
+    final spotifyCtrl = ref.read(spotifyTransferControllerProvider.notifier);
+    final spotifyAccount = spotifyState.account;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -338,114 +358,327 @@ class _ConnectionsPane extends StatelessWidget {
               'service without an authorized flow.',
         ),
         for (final svc in uiState.snapshot.connections) ...[
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: theme.colors.surface,
-              borderRadius: BorderRadius.circular(
-                theme.radii.card.clamp(12.0, 20.0),
+          if (svc.kind == ConnectionServiceKind.spotifyTransfer)
+            _SpotifyConnectionCard(
+              svc: svc,
+              spotifyAccount: spotifyAccount,
+              busy: spotifyState.busy,
+              error: spotifyState.error ?? spotifyAccount.failed,
+              onSignInCookie: () async {
+                final cookie = await showSpotifyCookiePasteDialog(context);
+                if (cookie == null) return;
+                await spotifyCtrl.setCookie(cookie);
+              },
+              onSignInWebview: () async {
+                final cookie = await showSpotifyWebviewSignIn(context);
+                if (cookie == null) return;
+                await spotifyCtrl.setCookie(cookie);
+              },
+              onFetchLibrary: () => unawaited(spotifyCtrl.load()),
+              onSignOut: () => unawaited(spotifyCtrl.signOutSpotify()),
+              onOpenTransfer: () =>
+                  GoRouter.of(context).go(AppRoutes.spotifyTransfer),
+            )
+          else
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: theme.colors.surface,
+                borderRadius: BorderRadius.circular(
+                  theme.radii.card.clamp(12.0, 20.0),
+                ),
+                border: Border.all(color: theme.colors.divider, width: 1.0),
               ),
-              border: Border.all(color: theme.colors.divider, width: 1.0),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(14.0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      final title = Row(
-                        children: [
-                          VynIcon.id(
-                            VynIconId.link,
-                            size: 20.0,
-                            color: vynSettingsInk(
-                              theme,
-                              svc.isConnected
-                                  ? theme.colors.success
-                                  : theme.colors.textSecondary,
-                            ),
-                            excludeFromSemantics: true,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(child: _PaneLabel(text: svc.name)),
-                        ],
-                      );
-                      final badge = _StatusBadge(
-                        label: switch (svc.status) {
-                          ConnectionServiceStatus.authorizedConnected =>
-                            'Connected',
-                          ConnectionServiceStatus.disconnected =>
-                            'Not connected',
-                          ConnectionServiceStatus.unconfiguredUnavailable =>
-                            'Unavailable',
-                        },
-                        connected: svc.isConnected,
-                      );
-                      if (constraints.maxWidth < 460.0) {
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+              child: Padding(
+                padding: const EdgeInsets.all(14.0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        final title = Row(
                           children: [
-                            title,
-                            const SizedBox(height: 6),
+                            VynIcon.id(
+                              VynIconId.link,
+                              size: 20.0,
+                              color: vynSettingsInk(
+                                theme,
+                                svc.isConnected
+                                    ? theme.colors.success
+                                    : theme.colors.textSecondary,
+                              ),
+                              excludeFromSemantics: true,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(child: _PaneLabel(text: svc.name)),
+                          ],
+                        );
+                        final badge = _StatusBadge(
+                          label: switch (svc.status) {
+                            ConnectionServiceStatus.authorizedConnected =>
+                              'Connected',
+                            ConnectionServiceStatus.disconnected =>
+                              'Not connected',
+                            ConnectionServiceStatus.unconfiguredUnavailable =>
+                              'Unavailable',
+                          },
+                          connected: svc.isConnected,
+                        );
+                        if (constraints.maxWidth < 460.0) {
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              title,
+                              const SizedBox(height: 6),
+                              badge,
+                            ],
+                          );
+                        }
+                        return Row(
+                          children: [
+                            Expanded(child: title),
+                            const SizedBox(width: 8),
                             badge,
                           ],
                         );
-                      }
-                      return Row(
-                        children: [
-                          Expanded(child: title),
-                          const SizedBox(width: 8),
-                          badge,
-                        ],
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 8),
-                  ExcludeSemantics(
-                    child: Text(
-                      svc.statusReason,
-                      style: theme.typography.bodySmall.copyWith(
-                        color: vynSettingsInk(
-                          theme,
-                          theme.colors.textSecondary,
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    ExcludeSemantics(
+                      child: Text(
+                        svc.statusReason,
+                        style: theme.typography.bodySmall.copyWith(
+                          color: vynSettingsInk(
+                            theme,
+                            theme.colors.textSecondary,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 4),
-                  ExcludeSemantics(
-                    child: Text(
-                      'Data shared: ${svc.dataDisclosure}',
-                      style: theme.typography.caption.copyWith(
-                        color: vynSettingsInk(
-                          theme,
-                          theme.colors.textSecondary,
+                    const SizedBox(height: 4),
+                    ExcludeSemantics(
+                      child: Text(
+                        'Data shared: ${svc.dataDisclosure}',
+                        style: theme.typography.caption.copyWith(
+                          color: vynSettingsInk(
+                            theme,
+                            theme.colors.textSecondary,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  if (!svc.isConnected) ...[
-                    const SizedBox(height: 10),
-                    Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: _SettingsPillButton(
-                        key: Key('settings-connect-${svc.kind.name}'),
-                        label: 'Connect',
-                        semanticLabel: 'Connect ${svc.name}',
-                        enabled: true,
-                        onPressed: () => controller.requestConnect(svc.kind),
+                    if (!svc.isConnected) ...[
+                      const SizedBox(height: 10),
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: _SettingsPillButton(
+                          key: Key('settings-connect-${svc.kind.name}'),
+                          label: 'Connect',
+                          semanticLabel: 'Connect ${svc.name}',
+                          enabled: true,
+                          onPressed: () => controller.requestConnect(svc.kind),
+                        ),
                       ),
-                    ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
-          ),
           const SizedBox(height: 10),
         ],
         const SizedBox(height: 6),
         const _LiveIntegrationsOptInSection(),
       ],
+    );
+  }
+}
+
+class _SpotifyConnectionCard extends StatelessWidget {
+  const _SpotifyConnectionCard({
+    required this.svc,
+    required this.spotifyAccount,
+    required this.busy,
+    required this.error,
+    required this.onSignInCookie,
+    required this.onSignInWebview,
+    required this.onFetchLibrary,
+    required this.onSignOut,
+    required this.onOpenTransfer,
+  });
+
+  final ConnectionServiceEntity svc;
+  final dynamic spotifyAccount;
+  final bool busy;
+  final String? error;
+  final VoidCallback onSignInCookie;
+  final VoidCallback onSignInWebview;
+  final VoidCallback onFetchLibrary;
+  final VoidCallback onSignOut;
+  final VoidCallback onOpenTransfer;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = VynTheme.of(context);
+    final signedIn = spotifyAccount.signedIn as bool;
+    final displayName = spotifyAccount.name as String?;
+    final loading = spotifyAccount.loading as bool;
+    final library = spotifyAccount.library as List;
+
+    final statusReason = signedIn
+        ? (displayName != null && displayName.isNotEmpty
+              ? 'Signed in as $displayName. Reads your Spotify library and Liked Songs only when you refresh or start a transfer.'
+              : 'Signed in to Spotify via local sp_dc session. Reads playlists only on demand.')
+        : 'Not signed in. Sign in to read private playlists & Liked Songs, or open Transfer to import any public Spotify playlist link without signing in.';
+
+    return DecoratedBox(
+      key: const Key('settings-spotify-connection-card'),
+      decoration: BoxDecoration(
+        color: theme.colors.surface,
+        borderRadius: BorderRadius.circular(theme.radii.card.clamp(12.0, 20.0)),
+        border: Border.all(color: theme.colors.divider, width: 1.0),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(14.0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final title = Row(
+                  children: [
+                    VynIcon.id(
+                      VynIconId.link,
+                      size: 20.0,
+                      color: vynSettingsInk(
+                        theme,
+                        signedIn
+                            ? theme.colors.success
+                            : theme.colors.textSecondary,
+                      ),
+                      excludeFromSemantics: true,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(child: _PaneLabel(text: svc.name)),
+                  ],
+                );
+                final badge = _StatusBadge(
+                  label: signedIn ? 'Connected' : 'Not connected',
+                  connected: signedIn,
+                );
+                if (constraints.maxWidth < 460.0) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [title, const SizedBox(height: 6), badge],
+                  );
+                }
+                return Row(
+                  children: [
+                    Expanded(child: title),
+                    const SizedBox(width: 8),
+                    badge,
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: 8),
+            ExcludeSemantics(
+              child: Text(
+                statusReason,
+                key: const Key('settings-spotify-status-reason'),
+                style: theme.typography.bodySmall.copyWith(
+                  color: vynSettingsInk(theme, theme.colors.textSecondary),
+                ),
+              ),
+            ),
+            const SizedBox(height: 4),
+            ExcludeSemantics(
+              child: Text(
+                'Data shared: ${svc.dataDisclosure}',
+                style: theme.typography.caption.copyWith(
+                  color: vynSettingsInk(theme, theme.colors.textSecondary),
+                ),
+              ),
+            ),
+            if (error != null && error!.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                error!,
+                key: const Key('settings-spotify-error'),
+                style: theme.typography.bodySmall.copyWith(
+                  color: theme.colors.error,
+                ),
+              ),
+            ],
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (!signedIn) ...[
+                  _SettingsPillButton(
+                    key: const Key('settings-spotify-signin-cookie'),
+                    label: 'Sign in with cookie',
+                    semanticLabel: 'Sign in to Spotify with sp_dc cookie',
+                    enabled: !busy,
+                    onPressed: onSignInCookie,
+                  ),
+                  _SettingsPillButton(
+                    key: const Key('settings-spotify-signin-webview'),
+                    label: 'Sign in with Spotify',
+                    semanticLabel: 'Sign in to Spotify in an in-app webview',
+                    enabled: !busy,
+                    onPressed: onSignInWebview,
+                  ),
+                ] else ...[
+                  _SettingsPillButton(
+                    key: const Key('settings-spotify-fetch-library'),
+                    label: loading ? 'Fetching…' : 'Fetch library',
+                    semanticLabel: 'Fetch Spotify playlists and Liked Songs',
+                    enabled: !busy && !loading,
+                    onPressed: onFetchLibrary,
+                  ),
+                  _SettingsPillButton(
+                    key: const Key('settings-spotify-signout'),
+                    label: 'Sign out',
+                    semanticLabel: 'Sign out of Spotify',
+                    enabled: !busy,
+                    onPressed: onSignOut,
+                  ),
+                ],
+                _SettingsPillButton(
+                  key: const Key('settings-spotify-open-transfer'),
+                  label: 'Open transfer',
+                  semanticLabel: 'Open Spotify to YouTube Music transfer',
+                  enabled: true,
+                  onPressed: onOpenTransfer,
+                ),
+              ],
+            ),
+            if (signedIn && library.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Column(
+                key: const Key('settings-spotify-library-list'),
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final entry in library.take(8))
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Text(
+                        entry.count == null
+                            ? '• ${entry.name}'
+                            : '• ${entry.name} (${entry.count} tracks)',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.typography.bodySmall.copyWith(
+                          color: vynSettingsInk(theme, theme.colors.textPrimary),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }

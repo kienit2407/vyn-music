@@ -7,13 +7,15 @@
 use std::thread;
 
 use crate::{
-    AbLoopDto, BridgeError, BridgeErrorCode, BridgeInitConfigDto, CommandAckDto,
+    AbLoopDto, AccountStatusDto, BridgeError, BridgeErrorCode, BridgeInitConfigDto, CommandAckDto,
     CommandAckStatusDto, CommandSourceDto, CoreEventDto, CrossfeedPresetDto, LifecycleEventDto,
     LinkDto, LyricsCursorDto, LyricsLineDto, LyricsSourceDto, LyricsWordDto, MediaVariantDto,
     MobileShuffleDto, OutputRouteDto, OwnerLifecycleDto, PlaybackSnapshotDto, PlaybackStateDto,
     PlaylistFormatDto, PlaylistImportReportDto, PortablePlaylistDto, PortableTrackDto,
     QueueItemDto, QueueSnapshotDto, RepeatModeDto, RoomPresetDto, SessionInfoDto, SleepTimerDto,
-    SoundProfileDto, SyncKindDto, ThumbDto, TrackDto, VibePresetDto, api as bridge_api,
+    SoundProfileDto, SpotifyAccountDto, SpotifyLibraryEntryDto, SyncKindDto, ThumbDto,
+    TrackDto, TransferDoubtDto, TransferJobDto, TransferLookupDto, TransferResumableDto,
+    TransferSummaryDto, VibePresetDto, api as bridge_api,
 };
 use flutter_rust_bridge::frb;
 
@@ -1248,4 +1250,304 @@ pub fn frb_import_portable_playlist(
     format: FrbPlaylistFormat,
 ) -> Result<FrbPlaylistImportReport, FrbBridgeError> {
     Ok(bridge_api::import_portable_playlist(bytes, format.into())?.into())
+}
+
+// ---------------------------------------------------------------------------
+// Account (cookie sign-in) FRB entrypoints
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug)]
+pub struct FrbAccountStatus {
+    pub signed_in: bool,
+    pub display_name: Option<String>,
+    pub handle: Option<String>,
+    pub account_id: Option<String>,
+}
+
+impl From<AccountStatusDto> for FrbAccountStatus {
+    fn from(s: AccountStatusDto) -> Self {
+        Self {
+            signed_in: s.signed_in,
+            display_name: s.display_name,
+            handle: s.handle,
+            account_id: s.account_id,
+        }
+    }
+}
+
+pub fn frb_sign_in_with_cookie(cookie: String) -> Result<FrbAccountStatus, FrbBridgeError> {
+    Ok(bridge_api::sign_in_with_cookie(cookie)?.into())
+}
+
+pub fn frb_sign_out() -> Result<FrbAccountStatus, FrbBridgeError> {
+    Ok(bridge_api::sign_out()?.into())
+}
+
+pub fn frb_account_status() -> Result<FrbAccountStatus, FrbBridgeError> {
+    Ok(bridge_api::account_status()?.into())
+}
+
+// ---------------------------------------------------------------------------
+// Spotify → YouTube Music transfer FRB entrypoints
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug)]
+pub struct FrbSpotifyLibraryEntry {
+    pub kind: String,
+    pub id: String,
+    pub name: String,
+    pub owner: String,
+    pub count: Option<i64>,
+    pub art: Option<String>,
+}
+
+impl From<&SpotifyLibraryEntryDto> for FrbSpotifyLibraryEntry {
+    fn from(e: &SpotifyLibraryEntryDto) -> Self {
+        Self {
+            kind: e.kind.clone(),
+            id: e.id.clone(),
+            name: e.name.clone(),
+            owner: e.owner.clone(),
+            count: e.count.map(to_i64_saturating),
+            art: e.art.clone(),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct FrbSpotifyAccount {
+    pub signed_in: bool,
+    pub loading: bool,
+    pub failed: Option<String>,
+    pub name: Option<String>,
+    pub library: Vec<FrbSpotifyLibraryEntry>,
+}
+
+impl From<SpotifyAccountDto> for FrbSpotifyAccount {
+    fn from(s: SpotifyAccountDto) -> Self {
+        Self {
+            signed_in: s.signed_in,
+            loading: s.loading,
+            failed: s.failed,
+            name: s.name,
+            library: s.library.iter().map(FrbSpotifyLibraryEntry::from).collect(),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct FrbTransferDoubt {
+    pub index: i64,
+    pub title: String,
+    pub artists: Vec<String>,
+    pub art: Option<String>,
+    pub candidates: Vec<FrbTrack>,
+    pub videos: Vec<bool>,
+    pub decision: Option<String>,
+    pub pick: Option<i64>,
+    pub loading: bool,
+}
+
+impl From<&TransferDoubtDto> for FrbTransferDoubt {
+    fn from(d: &TransferDoubtDto) -> Self {
+        Self {
+            index: d.index as i64,
+            title: d.title.clone(),
+            artists: d.artists.clone(),
+            art: d.art.clone(),
+            candidates: d.candidates.iter().map(FrbTrack::from).collect(),
+            videos: d.videos.clone(),
+            decision: d.decision.clone(),
+            pick: d.pick.map(|p| p as i64),
+            loading: d.loading,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct FrbTransferSummary {
+    pub added: i64,
+    pub duplicates: i64,
+    pub already: i64,
+    pub playlists: Vec<String>,
+    pub elapsed_secs: i64,
+}
+
+impl From<&TransferSummaryDto> for FrbTransferSummary {
+    fn from(s: &TransferSummaryDto) -> Self {
+        Self {
+            added: s.added as i64,
+            duplicates: s.duplicates as i64,
+            already: s.already as i64,
+            playlists: s.playlists.clone(),
+            elapsed_secs: s.elapsed_secs as i64,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct FrbTransferJob {
+    pub phase: String,
+    pub failed: Option<String>,
+    pub name: String,
+    pub source_kind: String,
+    pub source_id: String,
+    pub dest_kind: String,
+    pub dest_name: Option<String>,
+    pub read_done: i64,
+    pub read_total: i64,
+    pub read_secs: Option<f32>,
+    pub eta_secs: Option<i64>,
+    pub found: i64,
+    pub unsure: i64,
+    pub missing: i64,
+    pub skipped: i64,
+    pub doubts: Vec<FrbTransferDoubt>,
+    pub saving_done: i64,
+    pub saving_total: i64,
+    pub redo_done: Option<i64>,
+    pub redo_total: Option<i64>,
+    pub summary: Option<FrbTransferSummary>,
+    pub paused: bool,
+    pub art: Option<String>,
+}
+
+impl From<&TransferJobDto> for FrbTransferJob {
+    fn from(j: &TransferJobDto) -> Self {
+        Self {
+            phase: j.phase.clone(),
+            failed: j.failed.clone(),
+            name: j.name.clone(),
+            source_kind: j.source_kind.clone(),
+            source_id: j.source_id.clone(),
+            dest_kind: j.dest_kind.clone(),
+            dest_name: j.dest_name.clone(),
+            read_done: j.read_done as i64,
+            read_total: j.read_total as i64,
+            read_secs: j.read_secs,
+            eta_secs: j.eta_secs.map(|e| e as i64),
+            found: j.found as i64,
+            unsure: j.unsure as i64,
+            missing: j.missing as i64,
+            skipped: j.skipped as i64,
+            doubts: j.doubts.iter().map(FrbTransferDoubt::from).collect(),
+            saving_done: j.saving_done as i64,
+            saving_total: j.saving_total as i64,
+            redo_done: j.redo_done.map(|r| r as i64),
+            redo_total: j.redo_total.map(|r| r as i64),
+            summary: j.summary.as_ref().map(FrbTransferSummary::from),
+            paused: j.paused,
+            art: j.art.clone(),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct FrbTransferLookup {
+    pub link: String,
+    pub entry: Option<FrbSpotifyLibraryEntry>,
+    pub error: Option<String>,
+}
+
+impl From<TransferLookupDto> for FrbTransferLookup {
+    fn from(l: TransferLookupDto) -> Self {
+        Self {
+            link: l.link,
+            entry: l.entry.as_ref().map(FrbSpotifyLibraryEntry::from),
+            error: l.error,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct FrbTransferResumable {
+    pub source_kind: String,
+    pub source_id: String,
+    pub name: String,
+    pub dest_kind: String,
+    pub dest_name: Option<String>,
+    pub searched: i64,
+    pub total: i64,
+}
+
+impl From<&TransferResumableDto> for FrbTransferResumable {
+    fn from(r: &TransferResumableDto) -> Self {
+        Self {
+            source_kind: r.source_kind.clone(),
+            source_id: r.source_id.clone(),
+            name: r.name.clone(),
+            dest_kind: r.dest_kind.clone(),
+            dest_name: r.dest_name.clone(),
+            searched: r.searched as i64,
+            total: r.total as i64,
+        }
+    }
+}
+
+pub fn frb_spotify_account() -> Result<FrbSpotifyAccount, FrbBridgeError> {
+    Ok(bridge_api::spotify_account()?.into())
+}
+
+pub fn frb_spotify_set_cookie(cookie: Option<String>) -> Result<FrbSpotifyAccount, FrbBridgeError> {
+    Ok(bridge_api::spotify_set_cookie(cookie)?.into())
+}
+
+pub fn frb_spotify_lookup(link: String) -> Result<Option<FrbTransferLookup>, FrbBridgeError> {
+    Ok(bridge_api::spotify_lookup(link)?.map(FrbTransferLookup::from))
+}
+
+pub fn frb_transfer_start(
+    source_kind: String,
+    source_id: String,
+    dest_kind: String,
+    dest_name: Option<String>,
+    resume: bool,
+) -> Result<(), FrbBridgeError> {
+    Ok(bridge_api::transfer_start(
+        source_kind,
+        source_id,
+        dest_kind,
+        dest_name,
+        resume,
+    )?)
+}
+
+pub fn frb_transfer_job() -> Result<Option<FrbTransferJob>, FrbBridgeError> {
+    Ok(bridge_api::transfer_job()?.map(|j| FrbTransferJob::from(&j)))
+}
+
+pub fn frb_transfer_resumable() -> Result<Option<FrbTransferResumable>, FrbBridgeError> {
+    Ok(bridge_api::transfer_resumable()?.map(|r| FrbTransferResumable::from(&r)))
+}
+
+pub fn frb_transfer_decide(
+    index: i64,
+    decision: String,
+    pick: Option<i64>,
+) -> Result<(), FrbBridgeError> {
+    Ok(bridge_api::transfer_decide(
+        to_u64(index, "index")?,
+        decision,
+        pick.map(|p| to_u64(p, "pick")).transpose()?,
+    )?)
+}
+
+pub fn frb_transfer_cancel() -> Result<(), FrbBridgeError> {
+    Ok(bridge_api::transfer_cancel()?)
+}
+
+pub fn frb_transfer_set_paused(paused: bool) -> Result<(), FrbBridgeError> {
+    Ok(bridge_api::transfer_set_paused(paused)?)
+}
+
+pub fn frb_transfer_finish_review() -> Result<(), FrbBridgeError> {
+    Ok(bridge_api::transfer_finish_review()?)
+}
+
+pub fn frb_transfer_dismiss() -> Result<(), FrbBridgeError> {
+    Ok(bridge_api::transfer_dismiss()?)
+}
+
+pub fn frb_transfer_discard(source_kind: String, source_id: String) -> Result<(), FrbBridgeError> {
+    Ok(bridge_api::transfer_discard(source_kind, source_id)?)
 }

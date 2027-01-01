@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/bridge/core_gateway.dart';
+import '../../../../core/errors/app_failure.dart';
 import '../../../../design_system/colors/vyn_preset_registry.dart';
 import '../../../../design_system/colors/vyn_theme_preset.dart';
 import '../../../library/domain/entities/library_entities.dart';
@@ -106,6 +108,8 @@ class SettingsEffects {
     required this.applyNowPlayingAppearance,
     required this.applyAppearance,
     required this.applyAppIcon,
+    required this.signInWithCookie,
+    required this.signOutCore,
   });
 
   final Future<void> Function(LibraryAccountIdentity identity)
@@ -120,6 +124,12 @@ class SettingsEffects {
   applyAppearance;
   final Future<AppIconApplyStatus> Function(AppIconOptionEntity option)
   applyAppIcon;
+
+  /// Cookie sign-in seam: hands a raw Google `Cookie` header to the Rust core.
+  final Future<AccountStatusEntity> Function(String cookie) signInWithCookie;
+
+  /// Clears the persisted core-side cookie session on sign-out.
+  final Future<void> Function() signOutCore;
 }
 
 class SettingsController extends StateNotifier<SettingsUiState> {
@@ -285,6 +295,53 @@ class SettingsController extends StateNotifier<SettingsUiState> {
     state = state.copyWith(pendingSignOutConfirmation: true);
   }
 
+  /// Signs in with a harvested Google session cookie (Aeri-style flow).
+  /// The Rust core validates the `SAPISID` cookie and persists the session;
+  /// UI state mirrors the result. Raw cookies never enter app preferences.
+  Future<bool> signInWithCookie(String cookie) async {
+    if (cookie.trim().isEmpty) {
+      state = state.copyWith(
+        errorMessage: 'Paste the full Cookie header first.',
+      );
+      return false;
+    }
+    final AccountStatusEntity status;
+    try {
+      status = await _effects.signInWithCookie(cookie);
+    } on AppFailure catch (failure) {
+      state = state.copyWith(errorMessage: failure.message);
+      return false;
+    }
+    if (!status.signedIn) {
+      state = state.copyWith(errorMessage: 'cookie sign-in rejected');
+      return false;
+    }
+    final account = state.snapshot.account.copyWith(
+      status: AccountSessionStatusKind.signedIn,
+      displayName: status.displayName,
+      handle: status.handle,
+      accountId: status.accountId,
+      entitlementNote:
+          'Signed in with a Google session cookie. Raw cookies stay in the '
+          'app-private data directory and never appear in app preferences.',
+    );
+    final ok = await _commit(
+      state.snapshot.copyWith(account: account),
+      notice: 'Signed in. Device-local saves were not uploaded.',
+    );
+    if (ok) {
+      await _effects.syncLibraryIdentity(
+        LibraryAccountIdentity(
+          status: AccountSessionStatus.signedIn,
+          displayName: status.displayName,
+          handle: status.handle,
+          accountId: status.accountId ?? '',
+        ),
+      );
+    }
+    return ok;
+  }
+
   void cancelSignOut() {
     state = state.copyWith(pendingSignOutConfirmation: false);
   }
@@ -300,6 +357,11 @@ class SettingsController extends StateNotifier<SettingsUiState> {
       notice: 'Signed out. Device-local saves stay on this device.',
     );
     if (ok) {
+      try {
+        await _effects.signOutCore();
+      } on AppFailure {
+        // Core may be uninitialized; UI sign-out still stands.
+      }
       await _effects.syncLibraryIdentity(
         const LibraryAccountIdentity.signedOut(),
       );

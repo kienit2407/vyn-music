@@ -335,6 +335,69 @@ class _Phase7Gateway implements CoreGateway {
   Future<bool> shutdown() async => true;
 
   Future<void> close() => events.close();
+
+  @override
+  Future<AccountStatusEntity> signInWithCookie(String cookie) async =>
+      const AccountStatusEntity.signedOut();
+
+  @override
+  Future<AccountStatusEntity> signOutAccount() async =>
+      const AccountStatusEntity.signedOut();
+
+  @override
+  Future<AccountStatusEntity> accountStatus() async =>
+      const AccountStatusEntity.signedOut();
+
+  @override
+  Future<SpotifyAccountEntity> spotifyAccount() async =>
+      const SpotifyAccountEntity.signedOut();
+
+  @override
+  Future<SpotifyAccountEntity> spotifySetCookie(String? cookie) async =>
+      const SpotifyAccountEntity.signedOut();
+
+  @override
+  Future<TransferLookupEntity?> spotifyLookup(String link) async => null;
+
+  @override
+  Future<void> transferStart({
+    required String sourceKind,
+    required String sourceId,
+    required String destKind,
+    String? destName,
+    bool resume = false,
+  }) async {}
+
+  @override
+  Future<TransferJobEntity?> transferJob() async => null;
+
+  @override
+  Future<TransferResumableEntity?> transferResumable() async => null;
+
+  @override
+  Future<void> transferDecide({
+    required int index,
+    required String decision,
+    int? pick,
+  }) async {}
+
+  @override
+  Future<void> transferCancel() async {}
+
+  @override
+  Future<void> transferSetPaused(bool paused) async {}
+
+  @override
+  Future<void> transferFinishReview() async {}
+
+  @override
+  Future<void> transferDismiss() async {}
+
+  @override
+  Future<void> transferDiscard({
+    required String sourceKind,
+    required String sourceId,
+  }) async {}
 }
 
 class _ControllableHomeRepository implements HomeFeedRepository {
@@ -770,4 +833,5 @@ void main() {
       expect(container.read(themePreferencesProvider).artworkAccent, isNull);
     });
   });
+
 }

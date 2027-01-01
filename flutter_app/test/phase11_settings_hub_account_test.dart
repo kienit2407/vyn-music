@@ -324,11 +324,14 @@ void main() {
           findsOneWidget,
         );
         await tester.ensureVisible(
-          find.byKey(const Key('settings-account-signin')),
+          find.byKey(const Key('settings-account-signin-cookie')),
         );
-        await tester.tap(find.byKey(const Key('settings-account-signin')));
+        await tester.tap(find.byKey(const Key('settings-account-signin-cookie')));
         await tester.pumpAndSettle();
-        // Button is disabled while official OAuth is unconfigured: no fake session.
+        // Cookie dialog opens; cancelling keeps the honest signed-out state.
+        expect(find.text('Sign in with cookie'), findsWidgets);
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
         expect(find.text('Signed out'), findsOneWidget);
         expect(find.textContaining('not configured'), findsWidgets);
         expect(find.byKey(const Key('settings-account-signout')), findsNothing);

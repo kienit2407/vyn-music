@@ -16,13 +16,13 @@ use vyn_core::queue::{MobileShuffle, Repeat};
 use vyn_core::sound_profile::{OutputRouteKey, SoundProfile, VibePreset};
 
 use crate::dto::{
-    BRIDGE_API_VERSION, BridgeInitConfigDto, CommandAckDto, CommandSourceDto, LifecycleEventDto,
-    LyricsCursorDto, LyricsSourceDto, MediaVariantDto, MobileShuffleDto, OutputRouteDto,
-    PlaybackSnapshotDto, PlaylistFormatDto, PlaylistImportReportDto, PortablePlaylistDto,
-    QueueSnapshotDto, RepeatModeDto, SessionInfoDto, SleepTimerDto, SoundProfileDto, TrackDto,
-    VibePresetDto, dto_to_lyrics_source, lyrics_set_select_dto,
+    BRIDGE_API_VERSION, AccountStatusDto, BridgeInitConfigDto, CommandAckDto, CommandSourceDto,
+    LifecycleEventDto, LyricsCursorDto, LyricsSourceDto, MediaVariantDto, MobileShuffleDto,
+    OutputRouteDto, PlaybackSnapshotDto, PlaylistFormatDto, PlaylistImportReportDto,
+    PortablePlaylistDto, QueueSnapshotDto, RepeatModeDto, SessionInfoDto, SleepTimerDto,
+    SoundProfileDto, TrackDto, VibePresetDto, dto_to_lyrics_source, lyrics_set_select_dto,
 };
-use crate::error::BridgeError;
+use crate::error::{BridgeError, BridgeErrorCode};
 use crate::runtime::{
     BridgeEventStream, active_global_session, init_global_session, shutdown_global_session,
 };
@@ -106,6 +106,67 @@ pub fn shutdown() -> Result<bool, BridgeError> {
 pub fn subscribe_events(capacity: u32) -> Result<BridgeEventStream, BridgeError> {
     let session = active_global_session()?;
     session.subscribe(capacity as usize)
+}
+
+// ---------------------------------------------------------------------------
+// Account (cookie sign-in) API
+// ---------------------------------------------------------------------------
+
+fn account_error_to_bridge(err: vyn_core::account::AccountError) -> BridgeError {
+    match err {
+        vyn_core::account::AccountError::Io(_) => BridgeError::new(
+            BridgeErrorCode::StorageError,
+            true,
+            "account session storage failure",
+        ),
+        other => BridgeError::invalid_argument(other.to_string()),
+    }
+}
+
+/// Signs in with a harvested/pasted Google `Cookie` header (Aeri-style
+/// webview-cookie flow). Persists the session inside the bridge data dir.
+pub fn sign_in_with_cookie(cookie: String) -> Result<AccountStatusDto, BridgeError> {
+    let session = active_global_session()?;
+    let account =
+        vyn_core::account::session_from_cookie(&cookie).map_err(account_error_to_bridge)?;
+    vyn_core::account::save(session.data_dir(), &account).map_err(account_error_to_bridge)?;
+    Ok(AccountStatusDto {
+        signed_in: account.signed_in,
+        display_name: account.display_name,
+        handle: account.handle,
+        account_id: Some(account.account_id),
+    })
+}
+
+/// Clears the persisted cookie session (idempotent).
+pub fn sign_out() -> Result<AccountStatusDto, BridgeError> {
+    let session = active_global_session()?;
+    vyn_core::account::clear(session.data_dir()).map_err(account_error_to_bridge)?;
+    Ok(AccountStatusDto {
+        signed_in: false,
+        display_name: None,
+        handle: None,
+        account_id: None,
+    })
+}
+
+/// Returns the persisted account session, or the signed-out view.
+pub fn account_status() -> Result<AccountStatusDto, BridgeError> {
+    let session = active_global_session()?;
+    match vyn_core::account::load(session.data_dir()).map_err(account_error_to_bridge)? {
+        Some(account) => Ok(AccountStatusDto {
+            signed_in: account.signed_in,
+            display_name: account.display_name,
+            handle: account.handle,
+            account_id: Some(account.account_id),
+        }),
+        None => Ok(AccountStatusDto {
+            signed_in: false,
+            display_name: None,
+            handle: None,
+            account_id: None,
+        }),
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -658,3 +719,158 @@ pub fn parse_media_link(raw_url: String) -> Option<vyn_core::link_resolver::Pars
 pub use crate::lyrics_snapshot::{
     NowPlayingLyricsSnapshotDto, get_now_playing_lyrics_snapshot, set_now_playing_lyrics_source,
 };
+
+// ---------------------------------------------------------------------------
+// Spotify → YouTube Music transfer API
+// ---------------------------------------------------------------------------
+
+use std::sync::{Arc, Mutex as StdMutex};
+
+use vyn_core::spotify::Source as SpotifySource;
+use vyn_core::transfer::{Decision, Dest, Transfer};
+use vyn_core::ytmapi::Api;
+
+use crate::dto::{
+    SpotifyAccountDto, SpotifyLibraryEntryDto, TransferJobDto, TransferLookupDto,
+    TransferResumableDto,
+};
+
+/// The one transfer engine, kept per data dir so a session reopen starts clean.
+static TRANSFER_SLOT: StdMutex<Option<(String, Arc<Transfer>)>> = StdMutex::new(None);
+
+fn transfer_engine() -> Result<Arc<Transfer>, BridgeError> {
+    let session = active_global_session()?;
+    let data_dir = session.data_dir().to_path_buf();
+    let key = data_dir.display().to_string();
+    let mut slot = TRANSFER_SLOT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((k, engine)) = slot.as_ref() {
+        if *k == key {
+            return Ok(engine.clone());
+        }
+    }
+    let api = Arc::new(Api::new(&data_dir));
+    // The UI polls `transfer_job`; the wake callback only needs to not panic.
+    let engine = Transfer::new(&data_dir, api, Arc::new(|| {}));
+    *slot = Some((key, engine.clone()));
+    Ok(engine)
+}
+
+/// The Spotify sign-in state and library; reads the library on first call.
+pub fn spotify_account() -> Result<SpotifyAccountDto, BridgeError> {
+    let engine = transfer_engine()?;
+    engine.ensure_account();
+    Ok(SpotifyAccountDto::from(&engine.account_state()))
+}
+
+/// Save (or clear, with `None`) the Spotify `sp_dc` cookie and reload the account.
+pub fn spotify_set_cookie(cookie: Option<String>) -> Result<SpotifyAccountDto, BridgeError> {
+    let engine = transfer_engine()?;
+    engine.set_cookie(cookie);
+    Ok(SpotifyAccountDto::from(&engine.account_state()))
+}
+
+/// Look up a pasted playlist link; `None` while still loading.
+pub fn spotify_lookup(link: String) -> Result<Option<TransferLookupDto>, BridgeError> {
+    let engine = transfer_engine()?;
+    engine.look_up(&link);
+    Ok(engine.lookup().map(|(link, result)| TransferLookupDto {
+        link,
+        entry: result
+            .as_ref()
+            .and_then(|r| r.as_ref().ok())
+            .map(SpotifyLibraryEntryDto::from),
+        error: result
+            .as_ref()
+            .and_then(|r| r.as_ref().err())
+            .cloned(),
+    }))
+}
+
+/// Start a transfer. `source_kind` is `"playlist"` or `"liked"`; `dest_kind` the same,
+/// with `dest_name` the new playlist's name when the destination is a playlist.
+pub fn transfer_start(
+    source_kind: String,
+    source_id: String,
+    dest_kind: String,
+    dest_name: Option<String>,
+    resume: bool,
+) -> Result<(), BridgeError> {
+    let engine = transfer_engine()?;
+    let source = if source_kind == "liked" {
+        SpotifySource::Liked
+    } else {
+        SpotifySource::Playlist(source_id)
+    };
+    let dest = if dest_kind == "liked" {
+        Dest::Liked
+    } else {
+        Dest::Playlist(dest_name.unwrap_or_default())
+    };
+    engine.start(source, dest, resume);
+    Ok(())
+}
+
+/// The running or finished transfer, or `None` when there is none.
+pub fn transfer_job() -> Result<Option<TransferJobDto>, BridgeError> {
+    let engine = transfer_engine()?;
+    Ok(engine.job().map(|j| TransferJobDto::from(&j)))
+}
+
+/// A stopped transfer from an earlier run that can be resumed.
+pub fn transfer_resumable() -> Result<Option<TransferResumableDto>, BridgeError> {
+    let engine = transfer_engine()?;
+    Ok(engine.resumable().map(|r| TransferResumableDto::from(&r)))
+}
+
+/// Record a review decision: `"keep"`, `"pick"` (with `pick`), or `"skip"`.
+pub fn transfer_decide(index: u64, decision: String, pick: Option<u64>) -> Result<(), BridgeError> {
+    let engine = transfer_engine()?;
+    let decision = match decision.as_str() {
+        "keep" => Decision::Keep,
+        "skip" => Decision::Skip,
+        "pick" => Decision::Pick(pick.unwrap_or(0) as usize),
+        other => {
+            return Err(BridgeError::invalid_argument(format!(
+                "unknown transfer decision {other}"
+            )))
+        }
+    };
+    engine.decide(index as usize, decision);
+    Ok(())
+}
+
+/// Stop the transfer and forget its progress.
+pub fn transfer_cancel() -> Result<(), BridgeError> {
+    transfer_engine()?.cancel();
+    Ok(())
+}
+
+/// Pause or resume the transfer.
+pub fn transfer_set_paused(paused: bool) -> Result<(), BridgeError> {
+    transfer_engine()?.set_paused(paused);
+    Ok(())
+}
+
+/// Keep the current picks for every song not reviewed yet.
+pub fn transfer_finish_review() -> Result<(), BridgeError> {
+    transfer_engine()?.finish_review();
+    Ok(())
+}
+
+/// Close a finished or failed transfer, back to the start screen.
+pub fn transfer_dismiss() -> Result<(), BridgeError> {
+    transfer_engine()?.dismiss();
+    Ok(())
+}
+
+/// Throw away a stopped transfer's saved progress.
+pub fn transfer_discard(source_kind: String, source_id: String) -> Result<(), BridgeError> {
+    let engine = transfer_engine()?;
+    let source = if source_kind == "liked" {
+        SpotifySource::Liked
+    } else {
+        SpotifySource::Playlist(source_id)
+    };
+    engine.discard_saved(&source);
+    Ok(())
+}
