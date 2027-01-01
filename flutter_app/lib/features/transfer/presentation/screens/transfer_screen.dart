@@ -113,13 +113,29 @@ class _TransferScreenState extends ConsumerState<TransferScreen> {
                       ),
                     ),
                     Expanded(
-                      child: _buildBody(
-                        context,
-                        theme: theme,
-                        hinge: hinge,
-                        hPad: hPad,
-                        state: state,
-                        controller: controller,
+                      child: LayoutBuilder(
+                        builder: (context, bodyConstraints) {
+                          final topBarHeight =
+                              (constraints.maxHeight -
+                                      bodyConstraints.maxHeight)
+                                  .clamp(0.0, constraints.maxHeight);
+                          final bodyHinge = VynHingeGeometry.fromContext(
+                            context,
+                            bodyConstraints,
+                            containerOrigin: Offset(
+                              safeOrigin.dx,
+                              safeOrigin.dy + topBarHeight,
+                            ),
+                          );
+                          return _buildBody(
+                            context,
+                            theme: theme,
+                            hinge: bodyHinge,
+                            hPad: hPad,
+                            state: state,
+                            controller: controller,
+                          );
+                        },
                       ),
                     ),
                   ],
@@ -172,6 +188,28 @@ class _TransferScreenState extends ConsumerState<TransferScreen> {
             width: hinge.hingeWidth,
           ),
           SizedBox(width: hinge.rightPaneWidth, child: physicalRight),
+        ],
+      );
+    }
+
+    if (hinge.hasHorizontalSplit &&
+        hinge.topPaneHeight >= 140.0 &&
+        hinge.bottomPaneHeight >= 140.0) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            height: hinge.topPaneHeight,
+            child: SingleChildScrollView(child: configPane),
+          ),
+          SizedBox(
+            key: const Key('transfer-horizontal-hinge-spacer'),
+            height: hinge.horizontalHingeHeight,
+          ),
+          SizedBox(
+            height: hinge.bottomPaneHeight,
+            child: SingleChildScrollView(child: diffPane),
+          ),
         ],
       );
     }

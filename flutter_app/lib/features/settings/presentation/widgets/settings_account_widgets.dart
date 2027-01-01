@@ -23,43 +23,63 @@ const String kSpotifySignedInHost = 'open.spotify.com';
 
 /// Opens the Google cookie-paste dialog and returns the trimmed cookie header,
 /// or `null` when the user cancels.
-Future<String?> showCookiePasteDialog(BuildContext context) =>
-    Navigator.of(context).push<String>(
-      PageRouteBuilder<String>(
-        barrierDismissible: true,
-        barrierColor: const Color(0x99000000),
-        pageBuilder: (_, _, _) => const _CookiePasteDialog(
-          title: 'Sign in with cookie',
-          description:
-              'Paste the Cookie header from a signed-in Google session. '
-              'It is stored only in the app-private data directory.',
-          emptyError: 'Paste the full Cookie header first.',
-          obscureText: true,
-          fieldKey: Key('google-cookie-paste-input'),
-          submitKey: Key('google-cookie-paste-submit'),
-        ),
+Future<String?> showCookiePasteDialog(BuildContext context) {
+  final enterDur = VynMotion.resolveDuration(context, VynMotionTokens.popupEnter);
+  final exitDur = VynMotion.resolveDuration(context, VynMotionTokens.popupExit);
+  return Navigator.of(context).push<String>(
+    PageRouteBuilder<String>(
+      opaque: false,
+      barrierDismissible: true,
+      barrierColor: const Color(0x99000000),
+      transitionDuration: enterDur,
+      reverseTransitionDuration: exitDur,
+      transitionsBuilder: (ctx, animation, _, child) {
+        if (VynMotion.isReduced(ctx)) return child;
+        return FadeTransition(opacity: animation, child: child);
+      },
+      pageBuilder: (_, _, _) => const _CookiePasteDialog(
+        title: 'Sign in with cookie',
+        description:
+            'Paste the Cookie header from a signed-in Google session. '
+            'It is stored only in the app-private data directory.',
+        emptyError: 'Paste the full Cookie header first.',
+        obscureText: true,
+        fieldKey: Key('google-cookie-paste-input'),
+        submitKey: Key('google-cookie-paste-submit'),
       ),
-    );
+    ),
+  );
+}
 
 /// Opens the Spotify `sp_dc` cookie-paste dialog and returns the trimmed value,
 /// or `null` when the user cancels.
-Future<String?> showSpotifyCookiePasteDialog(BuildContext context) =>
-    Navigator.of(context).push<String>(
-      PageRouteBuilder<String>(
-        barrierDismissible: true,
-        barrierColor: const Color(0x99000000),
-        pageBuilder: (_, _, _) => const _CookiePasteDialog(
-          title: 'Sign in to Spotify with cookie',
-          description:
-              'Paste your sp_dc cookie from open.spotify.com to read your '
-              'Spotify playlists and Liked Songs. Stored only on this device.',
-          emptyError: 'Paste your sp_dc cookie value first.',
-          obscureText: true,
-          fieldKey: Key('spotify-cookie-paste-input'),
-          submitKey: Key('spotify-cookie-paste-submit'),
-        ),
+Future<String?> showSpotifyCookiePasteDialog(BuildContext context) {
+  final enterDur = VynMotion.resolveDuration(context, VynMotionTokens.popupEnter);
+  final exitDur = VynMotion.resolveDuration(context, VynMotionTokens.popupExit);
+  return Navigator.of(context).push<String>(
+    PageRouteBuilder<String>(
+      opaque: false,
+      barrierDismissible: true,
+      barrierColor: const Color(0x99000000),
+      transitionDuration: enterDur,
+      reverseTransitionDuration: exitDur,
+      transitionsBuilder: (ctx, animation, _, child) {
+        if (VynMotion.isReduced(ctx)) return child;
+        return FadeTransition(opacity: animation, child: child);
+      },
+      pageBuilder: (_, _, _) => const _CookiePasteDialog(
+        title: 'Sign in to Spotify with cookie',
+        description:
+            'Paste your sp_dc cookie from open.spotify.com to read your '
+            'Spotify playlists and Liked Songs. Stored only on this device.',
+        emptyError: 'Paste your sp_dc cookie value first.',
+        obscureText: true,
+        fieldKey: Key('spotify-cookie-paste-input'),
+        submitKey: Key('spotify-cookie-paste-submit'),
       ),
-    );
+    ),
+  );
+}
 
 /// Opens the in-app Google webview sign-in and returns the harvested
 /// `Cookie` header, or `null` when the user cancels.
@@ -126,138 +146,226 @@ class _CookiePasteDialogState extends State<_CookiePasteDialog> {
   @override
   Widget build(BuildContext context) {
     final theme = VynTheme.of(context);
-    return ColoredBox(
-      color: const Color(0x00000000),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420.0),
-          child: Container(
-            decoration: BoxDecoration(
-              color: theme.colors.surface,
-              borderRadius: BorderRadius.circular(16.0),
-              border: Border.all(color: theme.colors.divider, width: 1.0),
-            ),
-            margin: const EdgeInsets.symmetric(horizontal: 24.0),
-            child: Padding(
-              padding: const EdgeInsets.all(16.0),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  Text(
-                    widget.title,
-                    style: theme.typography.body.copyWith(
-                      color: theme.colors.textPrimary,
-                      fontWeight: FontWeight.w600,
+    final safePadding = MediaQuery.paddingOf(context);
+    final safeOrigin = Offset(safePadding.left, safePadding.top);
+    final viewInsets = MediaQuery.viewInsetsOf(context);
+    final minTarget = VynTouchTarget.minForContext(context);
+
+    final dialogCard = ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 420.0),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
+        child: VynGlassSurface(
+          key: const Key('cookie-paste-dialog'),
+          role: VynGlassRole.sheet,
+          padding: const EdgeInsets.all(16.0),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Text(
+                  widget.title,
+                  style: theme.typography.body.copyWith(
+                    color: theme.colors.textPrimary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  widget.description,
+                  style: theme.typography.bodySmall.copyWith(
+                    color: theme.colors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Semantics(
+                  textField: true,
+                  label: widget.title,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: minTarget),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: theme.colors.surfaceElevated,
+                        borderRadius: BorderRadius.circular(10.0),
+                        border: Border.all(
+                          color: theme.highContrast
+                              ? theme.colors.textPrimary
+                              : theme.colors.divider.withValues(alpha: 0.7),
+                          width: theme.highContrast ? 1.5 : 1.0,
+                        ),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12.0,
+                          vertical: 10.0,
+                        ),
+                        child: EditableText(
+                          key: widget.fieldKey,
+                          controller: _controller,
+                          focusNode: _focusNode,
+                          autofocus: true,
+                          obscureText: widget.obscureText,
+                          maxLines: widget.obscureText ? 1 : 4,
+                          minLines: widget.obscureText ? 1 : 3,
+                          keyboardType: TextInputType.text,
+                          textInputAction: TextInputAction.done,
+                          keyboardAppearance: theme.colors.brightness,
+                          selectionColor: theme.colors.accent.withValues(
+                            alpha: 0.30,
+                          ),
+                          style: theme.typography.body.copyWith(
+                            color: theme.colors.textPrimary,
+                          ),
+                          cursorColor: theme.colors.accent,
+                          backgroundCursorColor: theme.colors.surfaceElevated,
+                          onChanged: (_) {
+                            if (_error != null) setState(() => _error = null);
+                          },
+                          onSubmitted: (_) => _submit(),
+                        ),
+                      ),
                     ),
                   ),
+                ),
+                if (_error != null) ...<Widget>[
                   const SizedBox(height: 8),
                   Text(
-                    widget.description,
+                    _error!,
                     style: theme.typography.bodySmall.copyWith(
-                      color: theme.colors.textSecondary,
+                      color: theme.highContrast
+                          ? theme.colors.textPrimary
+                          : theme.colors.error,
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  Container(
-                    decoration: BoxDecoration(
-                      color: theme.colors.surfaceElevated,
-                      borderRadius: BorderRadius.circular(10.0),
-                      border: Border.all(
-                        color: theme.colors.divider.withValues(alpha: 0.5),
+                ],
+                const SizedBox(height: 14),
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: VynPressable(
+                        key: const Key('cookie-paste-cancel'),
+                        semanticLabel: 'Cancel cookie sign-in',
+                        onPressed: () => Navigator.of(context).pop(),
+                        child: ExcludeSemantics(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8.0,
+                              vertical: 10.0,
+                            ),
+                            child: Center(
+                              child: Text(
+                                'Cancel',
+                                maxLines: 2,
+                                textAlign: TextAlign.center,
+                                style: theme.typography.body.copyWith(
+                                  color: theme.colors.textSecondary,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
                     ),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12.0,
-                      vertical: 10.0,
-                    ),
-                    child: EditableText(
-                      key: widget.fieldKey,
-                      controller: _controller,
-                      focusNode: _focusNode,
-                      autofocus: true,
-                      obscureText: widget.obscureText,
-                      maxLines: widget.obscureText ? 1 : 4,
-                      minLines: widget.obscureText ? 1 : 3,
-                      keyboardType: TextInputType.text,
-                      textInputAction: TextInputAction.done,
-                      keyboardAppearance: theme.colors.brightness,
-                      selectionColor: theme.colors.accent.withValues(
-                        alpha: 0.30,
-                      ),
-                      style: theme.typography.body.copyWith(
-                        color: theme.colors.textPrimary,
-                      ),
-                      cursorColor: theme.colors.accent,
-                      backgroundCursorColor: theme.colors.surfaceElevated,
-                      onChanged: (_) {
-                        if (_error != null) setState(() => _error = null);
-                      },
-                      onSubmitted: (_) => _submit(),
-                    ),
-                  ),
-                  if (_error != null) ...<Widget>[
-                    const SizedBox(height: 8),
-                    Text(
-                      _error!,
-                      style: theme.typography.bodySmall.copyWith(
-                        color: theme.colors.error,
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: VynPressable(
+                        key: widget.submitKey,
+                        semanticLabel: 'Sign in with pasted cookie',
+                        onPressed: _submit,
+                        child: ExcludeSemantics(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8.0,
+                              vertical: 10.0,
+                            ),
+                            child: Center(
+                              child: Text(
+                                'Sign in',
+                                maxLines: 2,
+                                textAlign: TextAlign.center,
+                                style: theme.typography.body.copyWith(
+                                  color: theme.highContrast
+                                      ? theme.colors.textPrimary
+                                      : theme.colors.accent,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ],
-                  const SizedBox(height: 14),
-                  Row(
-                    children: <Widget>[
-                      Expanded(
-                        child: VynPressable(
-                          semanticLabel: 'Cancel cookie sign-in',
-                          onPressed: () => Navigator.of(context).pop(),
-                          child: ExcludeSemantics(
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                vertical: 12.0,
-                              ),
-                              child: Center(
-                                child: Text(
-                                  'Cancel',
-                                  style: theme.typography.body.copyWith(
-                                    color: theme.colors.textSecondary,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: VynPressable(
-                          key: widget.submitKey,
-                          semanticLabel: 'Sign in with pasted cookie',
-                          onPressed: _submit,
-                          child: ExcludeSemantics(
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                vertical: 12.0,
-                              ),
-                              child: Center(
-                                child: Text(
-                                  'Sign in',
-                                  style: theme.typography.body.copyWith(
-                                    color: theme.colors.accent,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
+          ),
+        ),
+      ),
+    );
+
+    return ColoredBox(
+      color: const Color(0x00000000),
+      child: SafeArea(
+        child: Padding(
+          padding: EdgeInsets.only(bottom: viewInsets.bottom),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final hinge = VynHingeGeometry.fromContext(
+                context,
+                constraints,
+                containerOrigin: safeOrigin,
+              );
+              if (hinge.hasVerticalSplit &&
+                  hinge.leftPaneWidth >= 200.0 &&
+                  hinge.rightPaneWidth >= 200.0) {
+                // Keep the dialog cleanly inside the wider physical pane so
+                // it never spans a foldable vertical hinge.
+                final useRight = hinge.rightPaneWidth >= hinge.leftPaneWidth;
+                return Row(
+                  textDirection: TextDirection.ltr,
+                  children: [
+                    SizedBox(
+                      width: hinge.leftPaneWidth,
+                      child: useRight ? null : Center(child: dialogCard),
+                    ),
+                    SizedBox(
+                      key: const Key('cookie-dialog-hinge-spacer'),
+                      width: hinge.hingeWidth,
+                    ),
+                    SizedBox(
+                      width: hinge.rightPaneWidth,
+                      child: useRight ? Center(child: dialogCard) : null,
+                    ),
+                  ],
+                );
+              }
+              if (hinge.hasHorizontalSplit &&
+                  hinge.topPaneHeight >= 160.0 &&
+                  hinge.bottomPaneHeight >= 160.0) {
+                // Keep the dialog cleanly inside the larger vertical pane on
+                // horizontal tabletop hinges.
+                final useBottom = hinge.bottomPaneHeight >= hinge.topPaneHeight;
+                return Column(
+                  children: [
+                    SizedBox(
+                      height: hinge.topPaneHeight,
+                      child: useBottom ? null : Center(child: dialogCard),
+                    ),
+                    SizedBox(
+                      key: const Key('cookie-dialog-horizontal-hinge-spacer'),
+                      height: hinge.horizontalHingeHeight,
+                    ),
+                    SizedBox(
+                      height: hinge.bottomPaneHeight,
+                      child: useBottom ? Center(child: dialogCard) : null,
+                    ),
+                  ],
+                );
+              }
+              return Center(child: dialogCard);
+            },
           ),
         ),
       ),

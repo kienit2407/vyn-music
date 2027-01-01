@@ -64,89 +64,283 @@ class _SpotifyTransferScreenState extends ConsumerState<SpotifyTransferScreen> {
 
     final state = ref.watch(spotifyTransferControllerProvider);
     final controller = ref.read(spotifyTransferControllerProvider.notifier);
-    final theme = VynTheme.of(context);
+    final parentTheme = VynTheme.of(context);
+    final safePadding = MediaQuery.paddingOf(context);
+    final safeOrigin = Offset(safePadding.left, safePadding.top);
 
     return ColoredBox(
       key: const Key('screen-spotify-transfer'),
-      color: theme.colors.background,
+      color: parentTheme.colors.background,
       child: SafeArea(
-        child: DefaultTextStyle(
-          style: theme.typography.body,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 10, 16, 6),
-                child: Row(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final hinge = VynHingeGeometry.fromContext(
+              context,
+              constraints,
+              containerOrigin: safeOrigin,
+            );
+            final layout = hinge.layoutClass;
+            final theme = parentTheme.withTabletMetrics(layout.isTablet);
+            final hPad = layout.horizontalPadding;
+
+            return VynTheme(
+              data: theme,
+              child: DefaultTextStyle(
+                style: theme.typography.body,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    VynPressable(
-                      key: const Key('spotify-transfer-back'),
-                      semanticLabel: 'Back',
-                      borderRadius: 999,
-                      onPressed: widget.onBack,
-                      child: ExcludeSemantics(
-                        child: Padding(
-                          padding: const EdgeInsets.all(10),
-                          child: VynIcon.id(
-                            VynIconId.chevronLeft,
-                            size: 22,
-                            color: theme.colors.textPrimary,
-                            excludeFromSemantics: true,
+                    Padding(
+                      padding: EdgeInsetsDirectional.fromSTEB(
+                        hPad > 12 ? hPad - 4 : 8,
+                        10,
+                        hPad,
+                        6,
+                      ),
+                      child: Row(
+                        children: [
+                          VynPressable(
+                            key: const Key('spotify-transfer-back'),
+                            semanticLabel: 'Back',
+                            borderRadius: 999,
+                            onPressed: widget.onBack,
+                            child: ExcludeSemantics(
+                              child: Padding(
+                                padding: const EdgeInsets.all(10),
+                                child: VynIcon.id(
+                                  VynIconId.chevronLeft,
+                                  size: 22,
+                                  color: theme.colors.textPrimary,
+                                  excludeFromSemantics: true,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'Spotify transfer',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.typography.pageTitle.copyWith(
+                                color: theme.colors.textPrimary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (state.error != null)
+                      Padding(
+                        padding: EdgeInsetsDirectional.fromSTEB(
+                          hPad,
+                          4,
+                          hPad,
+                          8,
+                        ),
+                        child: DecoratedBox(
+                          key: const Key('spotify-transfer-error'),
+                          decoration: BoxDecoration(
+                            color: theme.highContrast
+                                ? theme.colors.surface
+                                : theme.colors.error.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: theme.colors.error,
+                              width: theme.highContrast ? 1.5 : 1.0,
+                            ),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(10),
+                            child: Text(
+                              state.error!,
+                              style: theme.typography.bodySmall.copyWith(
+                                color: theme.colors.textPrimary,
+                              ),
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 6),
                     Expanded(
-                      child: Text(
-                        'Spotify transfer',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.typography.pageTitle.copyWith(
-                          color: theme.colors.textPrimary,
-                        ),
+                      child: LayoutBuilder(
+                        builder: (context, bodyConstraints) {
+                          final topBarHeight =
+                              (constraints.maxHeight -
+                                      bodyConstraints.maxHeight)
+                                  .clamp(0.0, constraints.maxHeight);
+                          final bodyHinge = VynHingeGeometry.fromContext(
+                            context,
+                            bodyConstraints,
+                            containerOrigin: Offset(
+                              safeOrigin.dx,
+                              safeOrigin.dy + topBarHeight,
+                            ),
+                          );
+                          return _buildResponsiveBody(
+                            context,
+                            state: state,
+                            controller: controller,
+                            theme: theme,
+                            hinge: bodyHinge,
+                            layout: layout,
+                            hPad: hPad,
+                          );
+                        },
                       ),
                     ),
                   ],
                 ),
               ),
-              if (state.error != null)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                  child: DecoratedBox(
-                    key: const Key('spotify-transfer-error'),
-                    decoration: BoxDecoration(
-                      color: theme.colors.error.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: theme.colors.error),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(10),
-                      child: Text(
-                        state.error!,
-                        style: theme.typography.bodySmall.copyWith(
-                          color: theme.colors.textPrimary,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              Expanded(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
-                  child: state.job != null
-                      ? _buildJobView(state, controller, theme)
-                      : _buildSetupView(context, state, controller, theme),
-                ),
-              ),
-            ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildResponsiveBody(
+    BuildContext context, {
+    required SpotifyTransferUiState state,
+    required SpotifyTransferController controller,
+    required VynThemeData theme,
+    required VynHingeGeometry hinge,
+    required VynLayoutClass layout,
+    required double hPad,
+  }) {
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
+    final useVerticalHingeSplit =
+        hinge.hasVerticalSplit &&
+        hinge.leftPaneWidth >= 200.0 &&
+        hinge.rightPaneWidth >= 200.0;
+    final useHorizontalHingeSplit =
+        hinge.hasHorizontalSplit &&
+        hinge.topPaneHeight >= 140.0 &&
+        hinge.bottomPaneHeight >= 140.0;
+
+    if (state.job != null) {
+      final jobContent = Padding(
+        padding: EdgeInsetsDirectional.fromSTEB(hPad, 8, hPad, 28),
+        child: _buildJobView(state, controller, theme),
+      );
+      if (useVerticalHingeSplit) {
+        final useRight = hinge.rightPaneWidth >= hinge.leftPaneWidth;
+        final scrollPane = SingleChildScrollView(child: jobContent);
+        return Row(
+          textDirection: TextDirection.ltr,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              width: hinge.leftPaneWidth,
+              child: useRight ? const SizedBox.shrink() : scrollPane,
+            ),
+            SizedBox(
+              key: const Key('spotify-transfer-hinge-spacer'),
+              width: hinge.hingeWidth,
+            ),
+            SizedBox(
+              width: hinge.rightPaneWidth,
+              child: useRight ? scrollPane : const SizedBox.shrink(),
+            ),
+          ],
+        );
+      }
+      if (useHorizontalHingeSplit) {
+        final useBottom = hinge.bottomPaneHeight >= hinge.topPaneHeight;
+        final scrollPane = SingleChildScrollView(child: jobContent);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              height: hinge.topPaneHeight,
+              child: useBottom ? const SizedBox.shrink() : scrollPane,
+            ),
+            SizedBox(
+              key: const Key('spotify-transfer-horizontal-hinge-spacer'),
+              height: hinge.horizontalHingeHeight,
+            ),
+            SizedBox(
+              height: hinge.bottomPaneHeight,
+              child: useBottom ? scrollPane : const SizedBox.shrink(),
+            ),
+          ],
+        );
+      }
+      return SingleChildScrollView(
+        key: const Key('spotify-transfer-scroll-view'),
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: layout.maxReadableWidth),
+            child: jobContent,
+          ),
+        ),
+      );
+    }
+
+    final accountAndSourcePane = Padding(
+      padding: EdgeInsetsDirectional.fromSTEB(hPad, 8, hPad, 12),
+      child: _buildAccountAndSourceColumn(context, state, controller, theme),
+    );
+    final destinationPane = Padding(
+      padding: EdgeInsetsDirectional.fromSTEB(hPad, 8, hPad, 28),
+      child: _buildDestinationColumn(state, controller, theme),
+    );
+
+    if (useVerticalHingeSplit) {
+      final startPane = SingleChildScrollView(child: accountAndSourcePane);
+      final endPane = SingleChildScrollView(child: destinationPane);
+      final physicalLeft = isRtl ? endPane : startPane;
+      final physicalRight = isRtl ? startPane : endPane;
+      return Row(
+        textDirection: TextDirection.ltr,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(width: hinge.leftPaneWidth, child: physicalLeft),
+          SizedBox(
+            key: const Key('spotify-transfer-hinge-spacer'),
+            width: hinge.hingeWidth,
+          ),
+          SizedBox(width: hinge.rightPaneWidth, child: physicalRight),
+        ],
+      );
+    }
+
+    if (useHorizontalHingeSplit) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            height: hinge.topPaneHeight,
+            child: SingleChildScrollView(child: accountAndSourcePane),
+          ),
+          SizedBox(
+            key: const Key('spotify-transfer-horizontal-hinge-spacer'),
+            height: hinge.horizontalHingeHeight,
+          ),
+          SizedBox(
+            height: hinge.bottomPaneHeight,
+            child: SingleChildScrollView(child: destinationPane),
+          ),
+        ],
+      );
+    }
+
+    return SingleChildScrollView(
+      key: const Key('spotify-transfer-scroll-view'),
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: layout.maxReadableWidth),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [accountAndSourcePane, destinationPane],
           ),
         ),
       ),
     );
   }
 
-  Widget _buildSetupView(
+  Widget _buildAccountAndSourceColumn(
     BuildContext context,
     SpotifyTransferUiState state,
     SpotifyTransferController controller,
@@ -154,10 +348,6 @@ class _SpotifyTransferScreenState extends ConsumerState<SpotifyTransferScreen> {
   ) {
     final account = state.account;
     final resumable = state.resumable;
-    final canStart =
-        state.selectedSourceId != null &&
-        (state.destKind == 'liked' || state.destName.trim().isNotEmpty) &&
-        !state.busy;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -168,18 +358,20 @@ class _SpotifyTransferScreenState extends ConsumerState<SpotifyTransferScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Expanded(
-                    child: Text(
-                      account.signedIn
-                          ? (account.name == null || account.name!.isEmpty
-                                ? 'Signed in to Spotify'
-                                : 'Signed in as ${account.name}')
-                          : 'Spotify account (optional for public links)',
-                      style: theme.typography.songTitle.copyWith(
-                        color: theme.colors.textPrimary,
-                      ),
+                  Text(
+                    account.signedIn
+                        ? (account.name == null || account.name!.isEmpty
+                              ? 'Signed in to Spotify'
+                              : 'Signed in as ${account.name}')
+                        : 'Spotify account (optional for public links)',
+                    style: theme.typography.songTitle.copyWith(
+                      color: theme.colors.textPrimary,
                     ),
                   ),
                   if (account.signedIn)
@@ -239,7 +431,9 @@ class _SpotifyTransferScreenState extends ConsumerState<SpotifyTransferScreen> {
                 Text(
                   account.failed!,
                   style: theme.typography.bodySmall.copyWith(
-                    color: theme.colors.error,
+                    color: theme.highContrast
+                        ? theme.colors.textPrimary
+                        : theme.colors.error,
                   ),
                 ),
               ],
@@ -351,7 +545,9 @@ class _SpotifyTransferScreenState extends ConsumerState<SpotifyTransferScreen> {
             Text(
               state.lookup!.error!,
               style: theme.typography.bodySmall.copyWith(
-                color: theme.colors.error,
+                color: theme.highContrast
+                    ? theme.colors.textPrimary
+                    : theme.colors.error,
               ),
             )
           else if (state.lookup!.entry != null)
@@ -372,9 +568,24 @@ class _SpotifyTransferScreenState extends ConsumerState<SpotifyTransferScreen> {
               ),
             ),
         ],
+      ],
+    );
+  }
 
+  Widget _buildDestinationColumn(
+    SpotifyTransferUiState state,
+    SpotifyTransferController controller,
+    VynThemeData theme,
+  ) {
+    final canStart =
+        state.selectedSourceId != null &&
+        (state.destKind == 'liked' || state.destName.trim().isNotEmpty) &&
+        !state.busy;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
         // 4. Destination & Sync Mode
-        const SizedBox(height: 16),
         Text(
           'Destination on YouTube Music',
           style: theme.typography.sectionTitle.copyWith(
@@ -797,7 +1008,8 @@ class _ActionPill extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
             child: Text(
               label,
-              maxLines: 1,
+              maxLines: 2,
+              textAlign: TextAlign.center,
               overflow: TextOverflow.ellipsis,
               style: theme.typography.bodySmall.copyWith(
                 color: fg,

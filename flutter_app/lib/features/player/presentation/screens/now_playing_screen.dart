@@ -208,35 +208,49 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                             endPaneWidth: endPaneWidth,
                           ),
                           Expanded(
-                            child: useSplit
-                                ? _buildTwoPaneBody(
-                                    context,
-                                    theme: theme,
-                                    hPad: hPad,
-                                    activeTab: activeTab,
-                                    isHorizontalSplit:
-                                        useHorizontalSplit && !useVerticalSplit,
-                                    playback: playback,
-                                    adv: adv,
-                                    track: track,
-                                    hasTrack: hasTrack,
-                                    isPlaying: isPlaying,
-                                    isLiked: isLiked,
-                                  )
-                                : _buildPhoneBody(
-                                    context,
-                                    theme: theme,
-                                    hPad: hPad,
-                                    activeTab: activeTab,
-                                    maxHeight: constraints.maxHeight,
-                                    maxWidth: constraints.maxWidth,
-                                    playback: playback,
-                                    adv: adv,
-                                    track: track,
-                                    hasTrack: hasTrack,
-                                    isPlaying: isPlaying,
-                                    isLiked: isLiked,
-                                  ),
+                            child: LayoutBuilder(
+                              builder: (context, bodyConstraints) {
+                                final topBarHeight =
+                                    (constraints.maxHeight -
+                                            bodyConstraints.maxHeight)
+                                        .clamp(0.0, constraints.maxHeight);
+                                final bodyOrigin = Offset(
+                                  safeOrigin.dx,
+                                  safeOrigin.dy + topBarHeight,
+                                );
+                                return useSplit
+                                    ? _buildTwoPaneBody(
+                                        context,
+                                        theme: theme,
+                                        hPad: hPad,
+                                        activeTab: activeTab,
+                                        isHorizontalSplit:
+                                            useHorizontalSplit &&
+                                            !useVerticalSplit,
+                                        containerOrigin: bodyOrigin,
+                                        playback: playback,
+                                        adv: adv,
+                                        track: track,
+                                        hasTrack: hasTrack,
+                                        isPlaying: isPlaying,
+                                        isLiked: isLiked,
+                                      )
+                                    : _buildPhoneBody(
+                                        context,
+                                        theme: theme,
+                                        hPad: hPad,
+                                        activeTab: activeTab,
+                                        maxHeight: constraints.maxHeight,
+                                        maxWidth: constraints.maxWidth,
+                                        playback: playback,
+                                        adv: adv,
+                                        track: track,
+                                        hasTrack: hasTrack,
+                                        isPlaying: isPlaying,
+                                        isLiked: isLiked,
+                                      );
+                              },
+                            ),
                           ),
                         ],
                       ),
@@ -522,6 +536,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
     required double hPad,
     required NowPlayingPaneTab activeTab,
     required bool isHorizontalSplit,
+    required Offset containerOrigin,
     required PlaybackEntity playback,
     required AdvancedPlaybackStateEntity adv,
     required TrackEntity? track,
@@ -628,11 +643,10 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
       ),
     );
 
-    // Omit `containerOrigin` so VynTwoPaneLayout resolves its exact origin below
-    // `_buildTopBar` for both vertical and horizontal foldable hinges.
     return VynTwoPaneLayout(
       startFraction: 0.48,
       minPaneWidth: 290.0,
+      containerOrigin: containerOrigin,
       startPane: startPane,
       endPane: endPane,
     );
@@ -679,13 +693,17 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                   excludeFromSemantics: true,
                 ),
                 const SizedBox(width: 6),
-                Text(
-                  _fullScreenCover ? 'Full cover: On' : 'Full cover',
-                  style: theme.typography.caption.copyWith(
-                    color: theme.colors.textPrimary,
-                    fontWeight: _fullScreenCover
-                        ? FontWeight.w600
-                        : FontWeight.w500,
+                Flexible(
+                  child: Text(
+                    _fullScreenCover ? 'Full cover: On' : 'Full cover',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.typography.caption.copyWith(
+                      color: theme.colors.textPrimary,
+                      fontWeight: _fullScreenCover
+                          ? FontWeight.w600
+                          : FontWeight.w500,
+                    ),
                   ),
                 ),
               ],
@@ -754,15 +772,17 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                   excludeFromSemantics: true,
                 ),
                 const SizedBox(width: 6),
-                Text(
-                  isRemote && active != null ? active.name : 'Devices',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.typography.caption.copyWith(
-                    color: theme.colors.textPrimary,
-                    fontWeight: activeHighlight
-                        ? FontWeight.w600
-                        : FontWeight.w500,
+                Flexible(
+                  child: Text(
+                    isRemote && active != null ? active.name : 'Devices',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.typography.caption.copyWith(
+                      color: theme.colors.textPrimary,
+                      fontWeight: activeHighlight
+                          ? FontWeight.w600
+                          : FontWeight.w500,
+                    ),
                   ),
                 ),
               ],

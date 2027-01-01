@@ -69,11 +69,22 @@ class _RecognitionScreenState extends ConsumerState<RecognitionScreen>
     super.dispose();
   }
 
-  void _syncPulseAnimation(RecognitionPhase phase, bool reducedMotion) {
+  void _syncPulseAnimation(
+    BuildContext context,
+    RecognitionPhase phase,
+    bool reducedMotion,
+  ) {
     final active =
         phase == RecognitionPhase.listening ||
         phase == RecognitionPhase.matching;
-    if (active && !reducedMotion) {
+    final resolved = VynMotion.resolveDuration(
+      context,
+      const Duration(milliseconds: 1400),
+    );
+    if (active && !reducedMotion && resolved > Duration.zero) {
+      if (_pulseController.duration != resolved) {
+        _pulseController.duration = resolved;
+      }
       if (!_pulseController.isAnimating) {
         _pulseController.repeat(reverse: true);
       }
@@ -92,7 +103,7 @@ class _RecognitionScreenState extends ConsumerState<RecognitionScreen>
     final state = ref.watch(recognitionControllerProvider);
     final controller = ref.read(recognitionControllerProvider.notifier);
     final reducedMotion = VynMotion.isReduced(context);
-    _syncPulseAnimation(state.phase, reducedMotion);
+    _syncPulseAnimation(context, state.phase, reducedMotion);
 
     final parentTheme = VynTheme.of(context);
     final safePadding = MediaQuery.paddingOf(context);
@@ -171,14 +182,30 @@ class _RecognitionScreenState extends ConsumerState<RecognitionScreen>
                       ),
                     ),
                     Expanded(
-                      child: _buildBody(
-                        context,
-                        theme: theme,
-                        hinge: hinge,
-                        hPad: hPad,
-                        state: state,
-                        controller: controller,
-                        reducedMotion: reducedMotion,
+                      child: LayoutBuilder(
+                        builder: (context, bodyConstraints) {
+                          final topBarHeight =
+                              (constraints.maxHeight -
+                                      bodyConstraints.maxHeight)
+                                  .clamp(0.0, constraints.maxHeight);
+                          final bodyHinge = VynHingeGeometry.fromContext(
+                            context,
+                            bodyConstraints,
+                            containerOrigin: Offset(
+                              safeOrigin.dx,
+                              safeOrigin.dy + topBarHeight,
+                            ),
+                          );
+                          return _buildBody(
+                            context,
+                            theme: theme,
+                            hinge: bodyHinge,
+                            hPad: hPad,
+                            state: state,
+                            controller: controller,
+                            reducedMotion: reducedMotion,
+                          );
+                        },
                       ),
                     ),
                   ],
@@ -260,6 +287,28 @@ class _RecognitionScreenState extends ConsumerState<RecognitionScreen>
             width: hinge.hingeWidth,
           ),
           SizedBox(width: hinge.rightPaneWidth, child: physicalRight),
+        ],
+      );
+    }
+
+    if (hinge.hasHorizontalSplit &&
+        hinge.topPaneHeight >= 140.0 &&
+        hinge.bottomPaneHeight >= 140.0) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            height: hinge.topPaneHeight,
+            child: SingleChildScrollView(child: emblemPane),
+          ),
+          SizedBox(
+            key: const Key('recognition-horizontal-hinge-spacer'),
+            height: hinge.horizontalHingeHeight,
+          ),
+          SizedBox(
+            height: hinge.bottomPaneHeight,
+            child: SingleChildScrollView(child: controlsPane),
+          ),
         ],
       );
     }

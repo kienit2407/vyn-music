@@ -105,7 +105,9 @@ class _VynPressableState extends State<VynPressable> {
               : Border.all(color: const Color(0x00000000), width: 2.0),
         ),
         alignment: Alignment.center,
-        child: widget.child,
+        child: widget.semanticLabel != null
+            ? ExcludeSemantics(child: widget.child)
+            : widget.child,
       ),
     );
 

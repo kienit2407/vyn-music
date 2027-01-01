@@ -61,10 +61,11 @@ class _VynCollaborateDialogState extends ConsumerState<VynCollaborateDialog> {
       key: const Key('dialog-collaborate'),
       role: VynGlassRole.sheet,
       padding: const EdgeInsets.all(16),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
           Row(
             children: [
               VynIcon.id(
@@ -250,7 +251,8 @@ class _VynCollaborateDialogState extends ConsumerState<VynCollaborateDialog> {
                 ),
               ],
             ),
-        ],
+          ],
+        ),
       ),
     );
   }

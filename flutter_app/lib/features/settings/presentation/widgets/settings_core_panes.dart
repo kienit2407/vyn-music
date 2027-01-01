@@ -580,22 +580,18 @@ class _SpotifyConnectionCard extends StatelessWidget {
               },
             ),
             const SizedBox(height: 8),
-            ExcludeSemantics(
-              child: Text(
-                statusReason,
-                key: const Key('settings-spotify-status-reason'),
-                style: theme.typography.bodySmall.copyWith(
-                  color: vynSettingsInk(theme, theme.colors.textSecondary),
-                ),
+            Text(
+              statusReason,
+              key: const Key('settings-spotify-status-reason'),
+              style: theme.typography.bodySmall.copyWith(
+                color: vynSettingsInk(theme, theme.colors.textSecondary),
               ),
             ),
             const SizedBox(height: 4),
-            ExcludeSemantics(
-              child: Text(
-                'Data shared: ${svc.dataDisclosure}',
-                style: theme.typography.caption.copyWith(
-                  color: vynSettingsInk(theme, theme.colors.textSecondary),
-                ),
+            Text(
+              'Data shared: ${svc.dataDisclosure}',
+              style: theme.typography.caption.copyWith(
+                color: vynSettingsInk(theme, theme.colors.textSecondary),
               ),
             ),
             if (error != null && error!.isNotEmpty) ...[
@@ -604,7 +600,7 @@ class _SpotifyConnectionCard extends StatelessWidget {
                 error!,
                 key: const Key('settings-spotify-error'),
                 style: theme.typography.bodySmall.copyWith(
-                  color: theme.colors.error,
+                  color: vynSettingsInk(theme, theme.colors.error),
                 ),
               ),
             ],

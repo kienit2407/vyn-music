@@ -56,69 +56,77 @@ class _VynOutputDevicePanelState extends ConsumerState<VynOutputDevicePanel> {
       key: const Key('now-playing-output-panel'),
       role: VynGlassRole.sheet,
       padding: const EdgeInsets.all(14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Output & Casting',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.typography.sectionTitle,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Output & Casting',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.typography.sectionTitle,
+                  ),
                 ),
-              ),
-              VynPressable(
-                key: const Key('output-device-scan-btn'),
-                semanticLabel: 'Scan for output devices',
-                borderRadius: 999,
-                onPressed: isScanning
-                    ? null
-                    : () => unawaited(controller.refreshDevices()),
-                child: ExcludeSemantics(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: colors.surfaceElevated,
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(
-                        color: colors.divider,
-                        width: theme.highContrast ? 1.5 : 1.0,
-                      ),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                      child: Text(
-                        isScanning ? 'Scanning…' : 'Scan',
-                        style: theme.typography.caption.copyWith(
-                          color: colors.textPrimary,
-                          fontWeight: FontWeight.w600,
+                const SizedBox(width: 6),
+                Flexible(
+                  flex: 0,
+                  child: VynPressable(
+                    key: const Key('output-device-scan-btn'),
+                    semanticLabel: 'Scan for output devices',
+                    borderRadius: 999,
+                    onPressed: isScanning
+                        ? null
+                        : () => unawaited(controller.refreshDevices()),
+                    child: ExcludeSemantics(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: colors.surfaceElevated,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: colors.divider,
+                            width: theme.highContrast ? 1.5 : 1.0,
+                          ),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          child: Text(
+                            isScanning ? 'Scanning…' : 'Scan',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.typography.caption.copyWith(
+                              color: colors.textPrimary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 6),
-              VynPressable(
-                key: const Key('output-device-close-btn'),
-                semanticLabel: 'Close output device picker',
-                borderRadius: 999,
-                onPressed: widget.onClose,
-                child: ExcludeSemantics(
-                  child: VynIcon.id(
-                    VynIconId.x,
-                    size: 18,
-                    color: colors.textPrimary,
-                    excludeFromSemantics: true,
+                const SizedBox(width: 6),
+                VynPressable(
+                  key: const Key('output-device-close-btn'),
+                  semanticLabel: 'Close output device picker',
+                  borderRadius: 999,
+                  onPressed: widget.onClose,
+                  child: ExcludeSemantics(
+                    child: VynIcon.id(
+                      VynIconId.x,
+                      size: 18,
+                      color: colors.textPrimary,
+                      excludeFromSemantics: true,
+                    ),
                   ),
                 ),
-              ),
-            ],
-          ),
+              ],
+            ),
           const SizedBox(height: 8),
 
           Text(
@@ -277,6 +285,7 @@ class _VynOutputDevicePanelState extends ConsumerState<VynOutputDevicePanel> {
           ],
         ],
       ),
+    ),
     );
   }
 }
@@ -363,30 +372,35 @@ class _OutputDeviceRow extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: colors.surface,
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(
-                      color: isActive
-                          ? (theme.highContrast
-                                ? colors.textPrimary
-                                : colors.accent)
-                          : colors.divider,
+                Flexible(
+                  flex: 0,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: colors.surface,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: isActive
+                            ? (theme.highContrast
+                                  ? colors.textPrimary
+                                  : colors.accent)
+                            : colors.divider,
+                      ),
                     ),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
-                    child: Text(
-                      statusBadge,
-                      style: theme.typography.caption.copyWith(
-                        color: colors.textPrimary,
-                        fontWeight: isActive
-                            ? FontWeight.w600
-                            : FontWeight.w500,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      child: Text(
+                        statusBadge,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.typography.caption.copyWith(
+                          color: colors.textPrimary,
+                          fontWeight: isActive
+                              ? FontWeight.w600
+                              : FontWeight.w500,
+                        ),
                       ),
                     ),
                   ),

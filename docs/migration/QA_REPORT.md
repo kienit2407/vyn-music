@@ -1251,6 +1251,62 @@ engine, widgets-only UI (zero Material imports across `flutter_app/lib/`), and c
 | `flutter test --no-pub` (entire suite, all 26 test files) | **215/215 PASS, 0 failures** (1 FFI `.dylib` test skipped on non-CI host) |
 | `python3 docs/migration/verify_phase0.py` | **21/21 PASS** |
 
+## [57] Phase 13: Global Responsive, Accessibility, Liquid Glass & Animation Audit Closure
+
+Completed the full Phase 13 cross-surface audit (`MIGRATION_PLAN.md` §12–§13, `RESPONSIVE_SPEC.md`,
+`MOTION_SPEC.md`, `frontend-design`, and `impeccable` `craft-floor.md`) across all Phase 11–12 and
+Spotify Transfer surfaces, dialogs, sheets, and Now Playing states:
+
+- **Responsive, Foldable (Vertical + Horizontal Tabletop) & A11y Fixes:**
+  - **`NowPlayingScreen` (`now_playing_screen.dart`):** Fixed an 86px `RenderFlex` overflow on the
+    `Full cover: On` pill (and hardened `Devices` pill) at `320×568 @2.0x` High Contrast by wrapping
+    pill labels in `Flexible`; passed exact `containerOrigin` below the top bar into
+    `VynTwoPaneLayout` for frame-1 pixel-exact horizontal tabletop hinge alignment.
+  - **`SpotifyTransferScreen` (`spotify_transfer_screen.dart`):** Added `LayoutBuilder` +
+    `VynHingeGeometry` + `withTabletMetrics`, full vertical and horizontal tabletop hinge
+    partitioning across setup and job phases (progress, review, done, failed), readable desktop
+    measure (`layout.maxReadableWidth`), RTL directional padding, narrow `320×568 @2.0x` account
+    header `Wrap` + 2-line pill wrapping, and High Contrast error text legibility.
+  - **`_CookiePasteDialog` (`settings_account_widgets.dart`):** Upgraded to Liquid Glass
+    `VynGlassSurface(role: VynGlassRole.sheet)` with automatic Reduced Transparency / High Contrast
+    opaque fallback, `VynMotion.resolveDuration` instant transition under Reduce Motion, `SafeArea` +
+    `viewInsets` keyboard scrollability, vertical & horizontal foldable hinge avoidance, and
+    `Semantics(textField: true)` + minimum platform touch target.
+  - **`RecognitionScreen`, `LinkScreen`, `TransferScreen`:** Added pixel-exact horizontal tabletop
+    hinge partitioning (`bodyOrigin = safeOrigin + topBarHeight`) alongside vertical hinge support;
+    wired `RecognitionScreen` `_pulseController` duration through `VynMotion.resolveDuration`.
+  - **`VynOutputDevicePanel` & `VynCollaborateDialog`:** Wrapped bodies in `SingleChildScrollView`
+    with `mainAxisSize: MainAxisSize.min` and `Flexible` badge/pill guards for `320×568 @2.0x` and
+    `844×390` landscape safety.
+  - **`Settings › Connections` (`settings_core_panes.dart`):** Removed stray `ExcludeSemantics` from
+    standalone Spotify status/disclosure copy and applied `vynSettingsInk` for High Contrast AAA
+    error contrast.
+- **Global Semantics & Motion/Glass Invariants:**
+  - **`VynPressable` (`vyn_pressable.dart`):** Automatically wraps `child` in `ExcludeSemantics`
+    whenever `semanticLabel != null`, eliminating duplicate screen-reader announcements app-wide
+    while enforcing `>= 44pt` (iOS/macOS) / `>= 48dp` (Android) touch targets.
+  - **Audit Suite (`flutter_app/test/phase13_responsive_motion_audit_test.dart`):** Added 11
+    comprehensive widget tests verifying the 7-viewport matrix (`320×568@2.0x` HC Vietnamese,
+    `844×390` landscape + IME, `390×844` true RTL + Reduce Motion, `744×1133`, `1366×1024`,
+    `840×900` vertical hinge, `744×800` horizontal tabletop hinge), `VynMotion` Reduce Motion
+    (`0ms` + `Curves.linear`), `VynGlassSurface` nested `BackdropFilter` guard (`<= 1`) + opaque
+    WCAG AA (`>= 4.5:1`) / HC AAA (`>= 7.0:1`), `VynPressable` semantics/touch target, and **0
+    rebuilds** under 20 ticks of 10 Hz `playbackPositionProvider`.
+
+| Check | Result |
+|---|---|
+| `cargo test --manifest-path crates/vyn_core/Cargo.toml --lib` | **150/150 PASS** (zero warnings) |
+| `cargo test --manifest-path crates/vyn_bridge/Cargo.toml --lib` | **1/1 PASS** (zero warnings) |
+| `grep` Material/Cupertino imports in `flutter_app/lib/` | **0 occurrences** |
+| `flutter analyze --no-pub` (full `flutter_app`) | **0 issues** |
+| `flutter test --no-pub` (entire suite incl. `phase13_responsive_motion_audit_test.dart`) | **226/226 PASS, 0 failures** (+11 Phase 13 tests; 1 FFI `.dylib` test skipped on non-CI host) |
+| `python3 docs/migration/verify_phase0.py` | **21/21 PASS** |
+
+**Gate status:** Phase 13 automated Responsive, Accessibility, Liquid Glass, and Motion audit gate
+**CLOSED** locally. Real-device 60/120 Hz frame pacing, native iOS 26 `UIGlassEffect`, physical
+foldable hinge hardware, and live native audio/casting channels remain in the Real-Device QA
+Checklist below.
+
 ### Real-Device QA Checklist (Cần kiểm thử trên thiết bị thật Android & iOS)
 Các hạng mục dưới đây không thể xác minh chỉ bằng host unit/widget test và cần kiểm tra khi build lên thiết bị thật:
 1. **Build & Packaging:** Android split-ABI APK/AAB (`arm64-v8a` + `armeabi-v7a`, API 26+) và iOS Xcode Archive/signing (iOS 17.0+).
