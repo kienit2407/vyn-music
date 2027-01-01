@@ -9,6 +9,7 @@ export 'icons/vyn_icon_id.dart';
 export 'icons/vyn_icon_registry.dart';
 export 'motion/vyn_motion.dart';
 export 'motion/vyn_pressable.dart';
+export 'primitives/vyn_artwork_image.dart';
 export 'responsive/vyn_responsive.dart';
 export 'theme/vyn_theme_data.dart';
 export 'theme/vyn_theme_provider.dart';

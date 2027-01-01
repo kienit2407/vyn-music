@@ -59,6 +59,7 @@ class TrackEntity {
     this.durationSeconds,
     this.hasVideo = false,
     this.explicit = false,
+    this.artworkUrl,
   });
 
   final String id;
@@ -68,6 +69,7 @@ class TrackEntity {
   final int? durationSeconds;
   final bool hasVideo;
   final bool explicit;
+  final String? artworkUrl;
 
   String get artistLine => artists.map((a) => a.name).join(', ');
 
@@ -81,6 +83,7 @@ class TrackEntity {
           durationSeconds == other.durationSeconds &&
           hasVideo == other.hasVideo &&
           explicit == other.explicit &&
+          artworkUrl == other.artworkUrl &&
           _listEquals(artists, other.artists);
 
   @override
@@ -91,6 +94,7 @@ class TrackEntity {
         durationSeconds,
         hasVideo,
         explicit,
+        artworkUrl,
         Object.hashAll(artists),
       );
 }

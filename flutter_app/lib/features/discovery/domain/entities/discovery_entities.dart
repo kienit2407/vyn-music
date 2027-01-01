@@ -111,6 +111,7 @@ class AlbumSummaryEntity {
     required this.accentArgb,
     this.subtitle = '',
     this.isExplicit = false,
+    this.artworkUrl,
   });
 
   final String id;
@@ -123,6 +124,7 @@ class AlbumSummaryEntity {
 
   /// Upstream `#1618`: whether this album carries an Explicit content advisory.
   final bool isExplicit;
+  final String? artworkUrl;
 
   @override
   bool operator ==(Object other) =>
@@ -135,7 +137,8 @@ class AlbumSummaryEntity {
           other.year == year &&
           other.accentArgb == accentArgb &&
           other.subtitle == subtitle &&
-          other.isExplicit == isExplicit;
+          other.isExplicit == isExplicit &&
+          other.artworkUrl == artworkUrl;
 
   @override
   int get hashCode => Object.hash(
@@ -147,6 +150,7 @@ class AlbumSummaryEntity {
     accentArgb,
     subtitle,
     isExplicit,
+    artworkUrl,
   );
 }
 
@@ -181,12 +185,14 @@ class ArtistSummaryEntity {
     required this.name,
     required this.subtitle,
     required this.accentArgb,
+    this.artworkUrl,
   });
 
   final String id;
   final String name;
   final String subtitle;
   final int accentArgb;
+  final String? artworkUrl;
 
   @override
   bool operator ==(Object other) =>
@@ -195,10 +201,11 @@ class ArtistSummaryEntity {
           other.id == id &&
           other.name == name &&
           other.subtitle == subtitle &&
-          other.accentArgb == accentArgb;
+          other.accentArgb == accentArgb &&
+          other.artworkUrl == artworkUrl;
 
   @override
-  int get hashCode => Object.hash(id, name, subtitle, accentArgb);
+  int get hashCode => Object.hash(id, name, subtitle, accentArgb, artworkUrl);
 }
 
 /// Full Artist detail payload including songs already in the listener's local library
@@ -275,6 +282,7 @@ class PlaylistSummaryEntity {
     required this.accentArgb,
     required this.trackCount,
     this.isEditable = false,
+    this.artworkUrl,
   });
 
   final String id;
@@ -283,6 +291,7 @@ class PlaylistSummaryEntity {
   final int accentArgb;
   final int trackCount;
   final bool isEditable;
+  final String? artworkUrl;
 
   @override
   bool operator ==(Object other) =>
@@ -293,11 +302,19 @@ class PlaylistSummaryEntity {
           other.curator == curator &&
           other.accentArgb == accentArgb &&
           other.trackCount == trackCount &&
-          other.isEditable == isEditable;
+          other.isEditable == isEditable &&
+          other.artworkUrl == artworkUrl;
 
   @override
-  int get hashCode =>
-      Object.hash(id, title, curator, accentArgb, trackCount, isEditable);
+  int get hashCode => Object.hash(
+    id,
+    title,
+    curator,
+    accentArgb,
+    trackCount,
+    isEditable,
+    artworkUrl,
+  );
 }
 
 /// Full Playlist detail payload.

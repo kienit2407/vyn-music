@@ -159,6 +159,16 @@
 	<array>
 		<string>audio</string>
 	</array>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Vyn uses your microphone only when you tap Recognize Song to identify nearby music.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Vyn scans your local Wi-Fi network to find AirPlay, Chromecast, DLNA, FCast speakers, and Aeri Link desktop peers.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_airplay._tcp</string>
+		<string>_googlecast._tcp</string>
+		<string>_fcast._tcp</string>
+	</array>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>
