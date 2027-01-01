@@ -51,6 +51,7 @@ class PlaylistDetailUiState {
     this.summary,
     this.description = '',
     this.entries = const [],
+    this.playCountsByTrackId = const {},
     this.filterQuery = '',
     this.sortOrder = PlaylistSortOrder.custom,
     this.selectionMode = false,
@@ -64,6 +65,9 @@ class PlaylistDetailUiState {
   final PlaylistSummaryEntity? summary;
   final String description;
   final List<PlaylistTrackEntryEntity> entries;
+
+  /// Upstream `#1590`: local listening play counts used by `PlaylistSortOrder.mostPlayed`.
+  final Map<String, int> playCountsByTrackId;
   final String filterQuery;
   final PlaylistSortOrder sortOrder;
   final bool selectionMode;
@@ -102,6 +106,12 @@ class PlaylistDetailUiState {
         filtered.sort(
           (a, b) => (a.track.durationSeconds ?? 0).compareTo(
             b.track.durationSeconds ?? 0,
+          ),
+        );
+      case PlaylistSortOrder.mostPlayed:
+        filtered.sort(
+          (a, b) => (playCountsByTrackId[b.track.id] ?? 0).compareTo(
+            playCountsByTrackId[a.track.id] ?? 0,
           ),
         );
     }

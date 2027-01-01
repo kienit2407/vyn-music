@@ -865,6 +865,7 @@ class _PlaylistSortChip extends StatelessWidget {
       PlaylistSortOrder.custom => 'Custom order',
       PlaylistSortOrder.titleAsc => 'Title A–Z',
       PlaylistSortOrder.durationAsc => 'Duration',
+      PlaylistSortOrder.mostPlayed => 'Most played',
     };
     final bg = selected ? theme.colors.accent : theme.colors.surfaceElevated;
     final fg = selected ? theme.colors.onAccent : theme.colors.textPrimary;

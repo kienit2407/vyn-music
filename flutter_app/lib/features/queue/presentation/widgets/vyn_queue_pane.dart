@@ -18,7 +18,7 @@ import '../../../player/presentation/controllers/playback_actions_controller.dar
 ///   Undo banner — kept visible even when removing the last remaining track.
 /// - Never watches `playbackPositionProvider`, so 10 Hz playback ticks never churn
 ///   queue rows.
-class VynQueuePane extends ConsumerWidget {
+class VynQueuePane extends ConsumerStatefulWidget {
   const VynQueuePane({
     super.key,
     this.showHeader = true,
@@ -27,7 +27,31 @@ class VynQueuePane extends ConsumerWidget {
   final bool showHeader;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<VynQueuePane> createState() => _VynQueuePaneState();
+}
+
+class _VynQueuePaneState extends ConsumerState<VynQueuePane> {
+  final ScrollController _scrollController = ScrollController();
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _jumpToPlaying(int? currentIndex, int totalCount) {
+    if (currentIndex == null || totalCount <= 0 || !_scrollController.hasClients) {
+      return;
+    }
+    VynHaptics.selection();
+    final max = _scrollController.position.maxScrollExtent;
+    final frac = totalCount <= 1 ? 0.0 : currentIndex / (totalCount - 1);
+    final target = (max * frac).clamp(0.0, max);
+    _scrollController.jumpTo(target);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final theme = VynTheme.of(context);
     final queue = ref.watch(queueProvider);
     final actionState = ref.watch(playbackActionsProvider);
@@ -45,7 +69,7 @@ class VynQueuePane extends ConsumerWidget {
       key: const Key('vyn-queue-pane'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (showHeader) ...[
+        if (widget.showHeader) ...[
           Row(
             children: [
               Expanded(
@@ -56,6 +80,24 @@ class VynQueuePane extends ConsumerWidget {
                   style: theme.typography.sectionTitle.copyWith(fontSize: 18),
                 ),
               ),
+              if (queue.currentIndex != null && queue.items.length > 5) ...[
+                const SizedBox(width: 6),
+                VynPressable(
+                  key: const Key('queue-go-to-playing'),
+                  semanticLabel: 'Go to playing track',
+                  borderRadius: 999,
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  onPressed: () =>
+                      _jumpToPlaying(queue.currentIndex, queue.items.length),
+                  child: Text(
+                    'Playing',
+                    style: theme.typography.caption.copyWith(
+                      color: theme.colors.accent,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(width: 8),
               Text(
                 queue.items.length == 1
@@ -81,8 +123,11 @@ class VynQueuePane extends ConsumerWidget {
         Expanded(
           child: queue.items.isEmpty
               ? _QueueEmptyState(theme: theme)
-              : ListView.separated(
+              : VynFastScroll(
+                  controller: _scrollController,
+                  child: ListView.separated(
                   key: const Key('queue-list-view'),
+                  controller: _scrollController,
                   addAutomaticKeepAlives: false,
                   physics: const AlwaysScrollableScrollPhysics(),
                   // Upstream `#113`: include bottom safe-area + control clearance
@@ -142,6 +187,7 @@ class VynQueuePane extends ConsumerWidget {
                       ),
                     );
                   },
+                ),
                 ),
         ),
         if (pendingUndo != null) ...[

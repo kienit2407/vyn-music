@@ -107,9 +107,48 @@ class EqPresetEntity {
     ),
   ];
 
+  /// Built-in AutoEq headphone target curves (upstream aeri-mobile parity).
+  static const List<EqPresetEntity> autoEqHeadphonePresets = <EqPresetEntity>[
+    EqPresetEntity(
+      id: 'autoeq_airpods_pro_2',
+      name: 'AutoEq · AirPods Pro 2',
+      gainsDb: [1.0, 0.5, -0.5, -1.0, 0.0, 0.5, 1.5, 1.0, 0.5, 1.5],
+    ),
+    EqPresetEntity(
+      id: 'autoeq_sony_xm5',
+      name: 'AutoEq · Sony WH-1000XM5',
+      gainsDb: [-2.5, -3.0, -2.0, -0.5, 1.0, 1.5, 2.0, 1.0, 0.5, 1.0],
+    ),
+    EqPresetEntity(
+      id: 'autoeq_sony_xm4',
+      name: 'AutoEq · Sony WH-1000XM4',
+      gainsDb: [-3.0, -3.5, -2.5, -1.0, 0.5, 1.5, 2.5, 1.5, 1.0, 0.5],
+    ),
+    EqPresetEntity(
+      id: 'autoeq_buds2_pro',
+      name: 'AutoEq · Galaxy Buds2 Pro',
+      gainsDb: [-0.5, -0.5, 0.0, 0.5, 0.5, 0.0, -1.0, -1.5, 0.0, 0.5],
+    ),
+    EqPresetEntity(
+      id: 'autoeq_hd600',
+      name: 'AutoEq · Sennheiser HD 600',
+      gainsDb: [4.0, 2.5, 1.0, -0.5, -0.5, 0.0, -1.0, 0.5, 1.0, 1.5],
+    ),
+    EqPresetEntity(
+      id: 'autoeq_moondrop_chu2',
+      name: 'AutoEq · Moondrop Chu II',
+      gainsDb: [0.5, 0.0, -0.5, 0.0, 0.5, 0.5, -0.5, 0.0, -1.0, 0.5],
+    ),
+  ];
+
+  static List<EqPresetEntity> get allPresets => <EqPresetEntity>[
+    ...builtInPresets,
+    ...autoEqHeadphonePresets,
+  ];
+
   static EqPresetEntity? byId(String? id) {
     if (id == null) return null;
-    for (final p in builtInPresets) {
+    for (final p in allPresets) {
       if (p.id == id) return p;
     }
     return null;
@@ -137,8 +176,9 @@ class AudioProfileEntity {
   static const double maxBandDb = 12.0;
   static const double minSpeed = 0.5;
   static const double maxSpeed = 2.0;
-  static const double minPitch = -6.0;
-  static const double maxPitch = 6.0;
+  // Upstream desktop & mobile parity: full ±1 octave (±12 semitones) transpose.
+  static const double minPitch = -12.0;
+  static const double maxPitch = 12.0;
 
   final bool eqEnabled;
   final String? activePresetId;

@@ -317,6 +317,33 @@ impl Rng {
     }
 }
 
+/// Smart Shuffle: interleaves deduplicated recommended tracks from `suggestions`
+/// into a shuffled `base` queue at a steady cadence (every `every_n` base tracks,
+/// minimum 1) while skipping any suggestion already present in `base`.
+pub fn smart_shuffle_interleave(
+    base: &[Track],
+    suggestions: &[Track],
+    every_n: usize,
+) -> Vec<Track> {
+    let step = every_n.max(1);
+    let mut seen: std::collections::HashSet<&str> =
+        base.iter().map(|t| t.id.as_str()).collect();
+    let mut rec_iter = suggestions
+        .iter()
+        .filter(|t| seen.insert(t.id.as_str()))
+        .cloned();
+    let mut out = Vec::with_capacity(base.len() + suggestions.len());
+    for (idx, track) in base.iter().enumerate() {
+        out.push(track.clone());
+        if (idx + 1) % step == 0
+            && let Some(rec) = rec_iter.next()
+        {
+            out.push(rec);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Rng, dither, merge, shuffle_to_play, spread};
@@ -638,5 +665,26 @@ mod tests {
                 groups.iter().map(Vec::len).collect::<Vec<_>>()
             );
         }
+    }
+
+    #[test]
+    fn smart_shuffle_interleaves_deduplicated_suggestions() {
+        let mk = |id: &str| Track {
+            id: id.into(),
+            title: id.into(),
+            ..Track::default()
+        };
+        let base = vec![mk("a/x/1"), mk("b/x/2"), mk("c/x/3"), mk("d/x/4")];
+        let recs = vec![
+            mk("b/x/2"), // duplicate of base -> skipped
+            mk("r/y/10"),
+            mk("r/y/11"),
+        ];
+        let out = super::smart_shuffle_interleave(&base, &recs, 2);
+        let ids: Vec<&str> = out.iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            vec!["a/x/1", "b/x/2", "r/y/10", "c/x/3", "d/x/4", "r/y/11"]
+        );
     }
 }

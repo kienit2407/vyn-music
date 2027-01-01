@@ -27,6 +27,28 @@ class LivePlaybackCoordinator {
   PlaybackStatus? _lastStatus;
   MediaVariant? _lastVariant;
   int _resolveSeq = 0;
+  final Map<String, String> _prefetchedUrls = <String, String>{};
+
+  /// Upstream desktop parity: prefetches the next track's playable stream URL
+  /// in the background so Next skips start instantaneously without wait.
+  Future<void> prefetchNextTrack(
+    TrackEntity? nextTrack, {
+    bool preferVideo = false,
+  }) async {
+    if (nextTrack == null || _prefetchedUrls.containsKey(nextTrack.id)) return;
+    final url = await _resolvePlayableSource(
+      nextTrack,
+      preferVideo: preferVideo,
+    );
+    if (url != null) {
+      if (_prefetchedUrls.length >= 6) {
+        _prefetchedUrls.remove(_prefetchedUrls.keys.first);
+      }
+      _prefetchedUrls[nextTrack.id] = url;
+    }
+  }
+
+  bool isTrackPrefetched(String trackId) => _prefetchedUrls.containsKey(trackId);
 
   Future<void> onPlaybackSnapshot(PlaybackEntity snapshot) async {
     final track = snapshot.currentTrack;
@@ -92,6 +114,11 @@ class LivePlaybackCoordinator {
     TrackEntity track, {
     required bool preferVideo,
   }) async {
+    // 0) Instant hit from Next-Track prefetch cache.
+    final prefetched = _prefetchedUrls.remove(track.id);
+    if (prefetched != null && prefetched.isNotEmpty) {
+      return prefetched;
+    }
     // 1) Local downloaded file takes precedence when verified on disk.
     final File? offlineFile = await _downloadsRepository?.findDownloadedFile(
       track.id,

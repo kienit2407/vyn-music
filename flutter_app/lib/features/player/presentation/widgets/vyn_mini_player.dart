@@ -45,7 +45,23 @@ class VynMiniPlayer extends ConsumerWidget {
       highContrast: theme.highContrast,
     );
 
-    return VynGlassSurface(
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onHorizontalDragEnd: !hasTrack
+          ? null
+          : (details) {
+              final vx = details.primaryVelocity ?? 0.0;
+              if (vx <= -280.0) {
+                VynHaptics.light();
+                unawaited(ref.read(playbackActionsProvider.notifier).nextTrack());
+              } else if (vx >= 280.0) {
+                VynHaptics.light();
+                unawaited(
+                  ref.read(playbackActionsProvider.notifier).previousTrack(),
+                );
+              }
+            },
+      child: VynGlassSurface(
       key: const Key('vyn-mini-player'),
       role: VynGlassRole.miniPlayer,
       child: Column(
@@ -71,32 +87,47 @@ class VynMiniPlayer extends ConsumerWidget {
                     onPressed: onExpand,
                     child: Row(
                       children: [
-                        DecoratedBox(
-                          key: const Key('vyn-mini-artwork'),
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [artTop, artBottom],
-                            ),
-                            borderRadius: BorderRadius.circular(
-                              theme.radii.thumb.clamp(6.0, 12.0),
-                            ),
-                            border: Border.all(color: theme.colors.glassBorder),
-                          ),
-                          child: SizedBox(
+                        if (track?.artworkUrl != null &&
+                            track!.artworkUrl!.isNotEmpty)
+                          VynArtworkImage(
+                            key: const Key('vyn-mini-artwork'),
+                            accentArgb: accentSeed.toARGB32(),
+                            artworkUrl: track.artworkUrl,
                             width: compact ? 36.0 : 42.0,
                             height: compact ? 36.0 : 42.0,
-                            child: Center(
-                              child: VynIcon.id(
-                                VynIconId.disc3,
-                                size: compact ? 18.0 : 20.0,
-                                color: artInk,
-                                excludeFromSemantics: true,
+                            borderRadius: theme.radii.thumb.clamp(6.0, 12.0),
+                            fallbackIcon: VynIconId.disc3,
+                            fallbackIconSize: compact ? 18.0 : 20.0,
+                          )
+                        else
+                          DecoratedBox(
+                            key: const Key('vyn-mini-artwork'),
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: [artTop, artBottom],
+                              ),
+                              borderRadius: BorderRadius.circular(
+                                theme.radii.thumb.clamp(6.0, 12.0),
+                              ),
+                              border: Border.all(
+                                color: theme.colors.glassBorder,
+                              ),
+                            ),
+                            child: SizedBox(
+                              width: compact ? 36.0 : 42.0,
+                              height: compact ? 36.0 : 42.0,
+                              child: Center(
+                                child: VynIcon.id(
+                                  VynIconId.disc3,
+                                  size: compact ? 18.0 : 20.0,
+                                  color: artInk,
+                                  excludeFromSemantics: true,
+                                ),
                               ),
                             ),
                           ),
-                        ),
                         const SizedBox(width: 10),
                         Expanded(
                           child: Column(
@@ -186,6 +217,7 @@ class VynMiniPlayer extends ConsumerWidget {
           ),
         ],
       ),
+    ),
     );
   }
 }

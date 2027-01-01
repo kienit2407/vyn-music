@@ -23,6 +23,7 @@ import '../../domain/entities/settings_preferences.dart';
 import '../../domain/entities/settings_tab.dart';
 import '../controllers/settings_controller.dart';
 import '../providers/settings_providers.dart';
+import 'settings_upstream_panels.dart';
 import 'settings_account_widgets.dart';
 import 'settings_common_widgets.dart';
 import 'settings_customization_panes.dart';
@@ -1506,6 +1507,10 @@ class _GeneralPane extends StatelessWidget {
           _homeSectionRow(theme, general.homeSections, i),
           const SizedBox(height: 6),
         ],
+        const SizedBox(height: 12),
+        const VynLanguagePickerCard(),
+        const SizedBox(height: 12),
+        const VynAdvancedUpstreamControlsCard(),
       ],
     );
   }

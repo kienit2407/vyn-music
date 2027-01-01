@@ -7,6 +7,7 @@ import '../../domain/entities/settings_appearance.dart';
 import '../controllers/theme_library.dart';
 import '../providers/settings_providers.dart';
 import 'settings_common_widgets.dart';
+import 'settings_upstream_panels.dart';
 
 // ---- Themes ----------------------------------------------------------------
 
@@ -95,6 +96,7 @@ class _ThemesSettingsPaneState extends ConsumerState<ThemesSettingsPane> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        const VynQuickLookSelector(),
         const SettingsSectionHeading(
           title: 'Active theme',
           subtitle: 'Every preset is preserved losslessly, including unknown and community fields.',

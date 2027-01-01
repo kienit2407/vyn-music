@@ -10,8 +10,8 @@ import '../../../player/domain/entities/playback_state.dart';
 /// Filter scope for Search (`MIGRATION_PLAN.md` §9).
 enum SearchScope { all, songs, albums, artists, playlists }
 
-/// Sort modes for Playlist Detail (`FEATURE_PARITY.md` Playlist detail/mutation).
-enum PlaylistSortOrder { custom, titleAsc, durationAsc }
+/// Sort modes for Playlist Detail (includes upstream `#1590` Most Played).
+enum PlaylistSortOrder { custom, titleAsc, durationAsc, mostPlayed }
 
 /// Supported link destinations parsed from raw or Markdown links in Search.
 enum DetectedLinkKind { track, album, artist, playlist }
@@ -440,30 +440,136 @@ abstract final class VynSearchLinkParser {
     }
 
     final uriMatch = _rawVynLinkRegex.firstMatch(urlCandidate);
-    if (uriMatch == null) return null;
+    if (uriMatch != null) {
+      final rawUrl = uriMatch.group(1)!;
+      final host = uriMatch.group(2)!;
+      final targetId = uriMatch.group(3)!;
+      final kind = switch (host) {
+        'track' => DetectedLinkKind.track,
+        'album' => DetectedLinkKind.album,
+        'artist' => DetectedLinkKind.artist,
+        'playlist' => DetectedLinkKind.playlist,
+        _ => null,
+      };
+      if (kind != null) {
+        final resolvedLabel =
+            (labelOverride != null && labelOverride.isNotEmpty)
+            ? labelOverride
+            : (labelResolver?.call(kind, targetId) ??
+                  'Open ${kind.name} $targetId');
+        return DetectedSearchLinkEntity(
+          kind: kind,
+          targetId: targetId,
+          label: resolvedLabel,
+          rawUrl: rawUrl,
+        );
+      }
+    }
 
-    final rawUrl = uriMatch.group(1)!;
-    final host = uriMatch.group(2)!;
-    final targetId = uriMatch.group(3)!;
-    final kind = switch (host) {
-      'track' => DetectedLinkKind.track,
-      'album' => DetectedLinkKind.album,
-      'artist' => DetectedLinkKind.artist,
-      'playlist' => DetectedLinkKind.playlist,
-      _ => null,
-    };
-    if (kind == null) return null;
+    // Multi-platform music link detection (YouTube, YTM, Spotify, Apple Music,
+    // Shazam, TikTok — upstream desktop & mobile parity).
+    return _parseExternalMusicLink(urlCandidate, labelOverride: labelOverride);
+  }
 
-    final resolvedLabel =
-        (labelOverride != null && labelOverride.isNotEmpty)
-        ? labelOverride
-        : (labelResolver?.call(kind, targetId) ?? 'Open ${kind.name} $targetId');
-    return DetectedSearchLinkEntity(
-      kind: kind,
-      targetId: targetId,
-      label: resolvedLabel,
-      rawUrl: rawUrl,
-    );
+  static DetectedSearchLinkEntity? _parseExternalMusicLink(
+    String raw, {
+    String? labelOverride,
+  }) {
+    final start = raw.indexOf('https://');
+    final startHttp = start >= 0 ? start : raw.indexOf('http://');
+    if (startHttp < 0) return null;
+    final token = raw.substring(startHttp).split(RegExp(r'\s+')).first;
+    final uri = Uri.tryParse(token);
+    if (uri == null || uri.host.isEmpty) return null;
+    final host = uri.host.toLowerCase();
+    final segs = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+
+    if (host == 'music.youtube.com' ||
+        host == 'youtube.com' ||
+        host == 'www.youtube.com' ||
+        host == 'm.youtube.com' ||
+        host == 'youtu.be') {
+      final vid = host == 'youtu.be'
+          ? (segs.isNotEmpty ? segs.first : null)
+          : uri.queryParameters['v'];
+      if (vid != null && vid.length == 11) {
+        return DetectedSearchLinkEntity(
+          kind: DetectedLinkKind.track,
+          targetId: vid,
+          label: labelOverride ?? 'Open YouTube track ($vid)',
+          rawUrl: token,
+        );
+      }
+      final list = uri.queryParameters['list'];
+      if (list != null && list.isNotEmpty) {
+        return DetectedSearchLinkEntity(
+          kind: DetectedLinkKind.playlist,
+          targetId: list,
+          label: labelOverride ?? 'Open YouTube playlist',
+          rawUrl: token,
+        );
+      }
+    } else if (host == 'open.spotify.com' || host == 'play.spotify.com') {
+      final offset =
+          segs.isNotEmpty && segs.first.startsWith('intl-') ? 1 : 0;
+      if (segs.length >= offset + 2) {
+        final kindStr = segs[offset];
+        final id = segs[offset + 1];
+        final kind = switch (kindStr) {
+          'track' => DetectedLinkKind.track,
+          'album' => DetectedLinkKind.album,
+          'artist' => DetectedLinkKind.artist,
+          'playlist' => DetectedLinkKind.playlist,
+          _ => null,
+        };
+        if (kind != null && id.isNotEmpty) {
+          return DetectedSearchLinkEntity(
+            kind: kind,
+            targetId: 'spotify:$id',
+            label: labelOverride ?? 'Open Spotify ${kind.name}',
+            rawUrl: token,
+          );
+        }
+      }
+    } else if (host == 'music.apple.com' && segs.length >= 3) {
+      final kind = switch (segs[1]) {
+        'song' => DetectedLinkKind.track,
+        'album' => DetectedLinkKind.album,
+        'artist' => DetectedLinkKind.artist,
+        'playlist' => DetectedLinkKind.playlist,
+        _ => null,
+      };
+      if (kind != null) {
+        return DetectedSearchLinkEntity(
+          kind: kind,
+          targetId: 'apple:${segs.last}',
+          label: labelOverride ?? 'Open Apple Music ${kind.name}',
+          rawUrl: token,
+        );
+      }
+    } else if ((host == 'shazam.com' || host == 'www.shazam.com') &&
+        segs.length >= 2) {
+      final idx = segs.indexWhere((s) => s == 'song' || s == 'track');
+      if (idx >= 0 && idx + 1 < segs.length) {
+        return DetectedSearchLinkEntity(
+          kind: DetectedLinkKind.track,
+          targetId: 'shazam:${segs[idx + 1]}',
+          label: labelOverride ?? 'Open Shazam track',
+          rawUrl: token,
+        );
+      }
+    } else if ((host == 'tiktok.com' ||
+            host == 'www.tiktok.com' ||
+            host == 'vm.tiktok.com') &&
+        segs.isNotEmpty) {
+      return DetectedSearchLinkEntity(
+        kind: DetectedLinkKind.track,
+        targetId: 'tiktok:${segs.last}',
+        label: labelOverride ?? 'Find TikTok sound',
+        rawUrl: token,
+      );
+    }
+    return null;
   }
 }
 

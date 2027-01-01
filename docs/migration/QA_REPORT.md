@@ -1368,6 +1368,23 @@ device 60/120 Hz, battery/thermal, or live 1.0.3 upgrade telemetry):
 gate **CLOSED** on host. Physical-device 60/120 Hz frame pacing, battery/thermal comparison vs
 Rust 1.0.3, and real Android/iOS upgrade from `v1.0.3` remain **OPEN** for Phase 15 Real-Device QA.
 
+## [59]–[60] All 11 Live Wiring Modules, Unified Desktop + Mobile Feature Parity & UX Polish
+
+- **`[59]` Live Wiring Across All 11 Modules:** Wired `LiveYtmClient` (InnerTube `/browse`, `/search`, `/player` with Opus preservation `#1635`), `VynArtworkImage` (`Image.network` + cache + gradient fallback), `LiveOnlineLyricsService` (LRCLib), `LiveUpdatesService` (GitHub Releases), `LiveDownloadsRepository` (real chunked disk downloads), `LiveAudioDspRepository`, `LivePlaybackCoordinator`, `LiveOutputDeviceGateway`, `LiveRecognitionGateway`, `LiveScrobbleService`, `LiveLinkGateway`, `RecapPngExporter` (real `dart:ui` PNG), and Android (`VynNativeHost.kt`) + iOS (`AppDelegate.swift`) native channels (`vyn/audio`, `vyn/file_picker`, `vyn/recognition`, `vyn/casting`, `vyn/os_utils`).
+- **`[60]` Docs Consolidation (`PRODUCT_SPEC_1.1.0.md`) + Merged Desktop/Mobile Features & UI/UX Polish:**
+  - Replaced legacy Phase 0 inventory docs (`FEATURE_PARITY.md`, `MIGRATION_PLAN.md`, `UPSTREAM_PARITY.md`, `GOVERNANCE_ADDENDUM.md`, and legacy oracle scripts) with canonical `docs/migration/PRODUCT_SPEC_1.1.0.md` while keeping Flutter architecture specs (`MOTION_SPEC.md`, `RESPONSIVE_SPEC.md`, `ICON_INVENTORY.md`, `BRIDGE_CONTRACT.md`, `QA_REPORT.md`).
+  - **Rust Core (`vyn_core`):** DLNA SSDP/UPnP + AVTransport SOAP XML (`#1583`), Multi-platform Link Resolver (Spotify, Apple Music, Shazam, TikTok, YouTube), and Smart Shuffle interleaving (**153/153 PASS**).
+  - **Dart Features:** AutoEq headphone presets + full `±12` semitone transpose, Sort by Most Played (`#1590`), Next-Track Prefetch, Sing Vocal Reduction (DSP center-channel + UVR ONNX model installer), Show Podcasts toggle (default OFF), BYOS Custom Audio Sources, HTTP/SOCKS5 Proxy & VPN Backup Stream, Animated Video Covers (default OFF, Wi-Fi only), and Language Picker (`#132`).
+  - **UI/UX Polish:** Mini Player horizontal swipe (Next/Prev) + `VynSwipePlayNextTile`, `VynFastScroll`, `VynAmbientBackdrop` + `VynDockFade` + opt-in `VynAudioVisualizer` (0% CPU when off/idle/Reduce Motion), `VynQuickLookSelector` (Pure Black / Material You / Liquid Glass), Go to Playing in `VynQueuePane`, `VynTrackQuickActionSheet`, `LyricsCardPngExporter` (1–5 lines PNG), and `VynHaptics`.
+
+| Check | Result |
+|---|---|
+| `cargo test --manifest-path crates/vyn_core/Cargo.toml --lib` | **153/153 PASS** (zero warnings) |
+| `cargo test --manifest-path crates/vyn_bridge/Cargo.toml --lib` | **1/1 PASS** (zero warnings) |
+| `grep` Material/Cupertino imports in `flutter_app/lib/` | **0 occurrences** |
+| `flutter analyze --no-pub` (full `flutter_app`) | **0 issues** |
+| `flutter test --no-pub` (all 30 test files incl. `[59]` & `[60]`) | **241/241 PASS, 0 failures** (1 FFI `.dylib` test skipped on non-CI host) |
+
 ### Real-Device QA Checklist (Cần kiểm thử trên thiết bị thật Android & iOS — Phase 15)
 Các hạng mục dưới đây không thể xác minh chỉ bằng host unit/widget test và bắt buộc phải đo/kiểm chứng trên thiết bị thật trước khi phát hành `v1.1.0`:
 1. **Build, Signing & 1.0.3 Upgrade:** Android split-ABI APK/AAB (`arm64-v8a` + `armeabi-v7a`, API 26+, cùng signing identity với `v1.0.3`) và iOS Xcode Archive/signing (iOS 17.0+); kiểm thử nâng cấp thực tế từ bản Rust `v1.0.3` giữ nguyên dữ liệu và đường rollback.
