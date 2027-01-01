@@ -433,17 +433,26 @@ void main() {
         await tester.tap(find.byKey(const Key('playlist-sort-custom')));
         await tester.pumpAndSettle();
 
+        final playlistScrollable = find
+            .descendant(
+              of: find.byKey(const Key('playlist-entries-list')),
+              matching: find.byType(Scrollable),
+            )
+            .first;
         // Multi-select mode: tapping entries selects them and NEVER plays!
         final playsBeforeSelect = gw.playedTrackLists.length;
         await tester.tap(find.byKey(const Key('playlist-select-toggle')));
         await tester.pumpAndSettle();
-        await tester.ensureVisible(
-          find.byKey(const Key('playlist-entry-pl_studio_focus#0')),
+        final entry0Finder = find.byKey(
+          const Key('playlist-entry-pl_studio_focus#0'),
+        );
+        await tester.scrollUntilVisible(
+          entry0Finder,
+          200,
+          scrollable: playlistScrollable,
         );
         await tester.pumpAndSettle();
-        await tester.tap(
-          find.byKey(const Key('playlist-entry-pl_studio_focus#0')),
-        );
+        await tester.tap(entry0Finder);
         await tester.tap(
           find.byKey(const Key('playlist-entry-pl_studio_focus#1')),
         );
@@ -452,11 +461,16 @@ void main() {
         expect(gw.playedTrackLists.length, playsBeforeSelect);
 
         // Remove selected -> Undo restores all 4 entries.
-        await tester.ensureVisible(
-          find.byKey(const Key('playlist-remove-selected')),
+        final removeSelectedFinder = find.byKey(
+          const Key('playlist-remove-selected'),
+        );
+        await tester.scrollUntilVisible(
+          removeSelectedFinder,
+          -200,
+          scrollable: playlistScrollable,
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('playlist-remove-selected')));
+        await tester.tap(removeSelectedFinder);
         await tester.pumpAndSettle();
         expect(container.read(plProvider).entries.length, 2);
         expect(find.byKey(const Key('playlist-undo-banner')), findsOneWidget);
@@ -467,11 +481,17 @@ void main() {
         expect(find.byKey(const Key('playlist-undo-banner')), findsNothing);
 
         // Reorder occurrence 0 down -> occurrence order updates cleanly.
-        await tester.ensureVisible(
-          find.byKey(const Key('playlist-move-down-0')),
-        );
+        final moveDownFinder = find.byKey(const Key('playlist-move-down-0'));
+        if (moveDownFinder.evaluate().isEmpty) {
+          await tester.scrollUntilVisible(
+            moveDownFinder,
+            200,
+            scrollable: playlistScrollable,
+          );
+        }
+        await tester.ensureVisible(moveDownFinder);
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('playlist-move-down-0')));
+        await tester.tap(moveDownFinder);
         await tester.pumpAndSettle();
         expect(
           container.read(plProvider).entries[1].occurrenceId,

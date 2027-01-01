@@ -177,31 +177,31 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       controller: controller,
     );
 
-    return SingleChildScrollView(
+    final sectionSlivers = _buildTabSectionSlivers(
+      context,
+      theme: theme,
+      libState: libState,
+      contentFilter: contentFilter,
+      controller: controller,
+      onPlayTracks: onPlayTracks,
+      currentTrackId: currentTrackId,
+    );
+
+    return CustomScrollView(
       key: const Key('library-scroll-view'),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          headerAndControls,
-          Padding(
+      slivers: [
+        SliverToBoxAdapter(child: headerAndControls),
+        for (var i = 0; i < sectionSlivers.length; i++)
+          SliverPadding(
             padding: EdgeInsetsDirectional.fromSTEB(
               hPad,
-              8,
+              i == 0 ? 8 : 0,
               hPad,
-              24 + imeBottom,
+              i == sectionSlivers.length - 1 ? 24 + imeBottom : 0,
             ),
-            child: _buildTabSectionBody(
-              context,
-              theme: theme,
-              libState: libState,
-              contentFilter: contentFilter,
-              controller: controller,
-              onPlayTracks: onPlayTracks,
-              currentTrackId: currentTrackId,
-            ),
+            sliver: sectionSlivers[i],
           ),
-        ],
-      ),
+      ],
     );
   }
 
@@ -479,7 +479,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     );
   }
 
-  Widget _buildTabSectionBody(
+  List<Widget> _buildTabSectionSlivers(
     BuildContext context, {
     required VynThemeData theme,
     required LibraryUiState libState,
@@ -496,27 +496,31 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     if (isAccountScope &&
         !isSignedIn &&
         libState.activeTab != LibraryTabKind.history) {
-      return _EmptyStateCard(
-        key: const Key('library-account-signed-out'),
-        icon: VynIconId.circleUser,
-        title: 'Account library is signed out',
-        body:
-            'Sign in from Account settings to view cloud playlists, likes, albums, or artists. Your device-local library remains available offline.',
-        actionLabel: 'Switch to On this device',
-        actionKey: const Key('library-switch-to-device-cta'),
-        onAction: () =>
-            controller.selectScope(LibraryIdentityScope.deviceLocal),
-      );
+      return [
+        SliverToBoxAdapter(
+          child: _EmptyStateCard(
+            key: const Key('library-account-signed-out'),
+            icon: VynIconId.circleUser,
+            title: 'Account library is signed out',
+            body:
+                'Sign in from Account settings to view cloud playlists, likes, albums, or artists. Your device-local library remains available offline.',
+            actionLabel: 'Switch to On this device',
+            actionKey: const Key('library-switch-to-device-cta'),
+            onAction: () =>
+                controller.selectScope(LibraryIdentityScope.deviceLocal),
+          ),
+        ),
+      ];
     }
 
     return switch (libState.activeTab) {
-      LibraryTabKind.playlists => _buildPlaylistsTab(
+      LibraryTabKind.playlists => _buildPlaylistsTabSlivers(
         theme: theme,
         libState: libState,
         controller: controller,
         onPlayTracks: onPlayTracks,
       ),
-      LibraryTabKind.saved || LibraryTabKind.songs => _buildSavedSongsTab(
+      LibraryTabKind.saved || LibraryTabKind.songs => _buildSavedSongsTabSlivers(
         theme: theme,
         libState: libState,
         contentFilter: contentFilter,
@@ -524,24 +528,24 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
         onPlayTracks: onPlayTracks,
         currentTrackId: currentTrackId,
       ),
-      LibraryTabKind.albums => _buildAlbumsTab(
+      LibraryTabKind.albums => _buildAlbumsTabSlivers(
         theme: theme,
         albums: libState.snapshot.albumsFor(libState.activeScope),
       ),
-      LibraryTabKind.artists => _buildArtistsTab(
+      LibraryTabKind.artists => _buildArtistsTabSlivers(
         theme: theme,
         artists: libState.snapshot
             .artistsFor(libState.activeScope)
             .where((a) => !contentFilter.hidesArtist(a.id))
             .toList(growable: false),
       ),
-      LibraryTabKind.history => _buildHistoryTab(
+      LibraryTabKind.history => _buildHistoryTabSlivers(
         theme: theme,
         history: libState.snapshot.history,
         onPlayTracks: onPlayTracks,
         currentTrackId: currentTrackId,
       ),
-      LibraryTabKind.uploads => _buildUploadsTab(
+      LibraryTabKind.uploads => _buildUploadsTabSlivers(
         theme: theme,
         libState: libState,
         contentFilter: contentFilter,
@@ -551,7 +555,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     };
   }
 
-  Widget _buildPlaylistsTab({
+  List<Widget> _buildPlaylistsTabSlivers({
     required VynThemeData theme,
     required LibraryUiState libState,
     required LibraryController controller,
@@ -560,45 +564,54 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   }) {
     final playlists = libState.activePlaylists;
     if (playlists.isEmpty) {
-      return _EmptyStateCard(
-        key: const Key('library-playlists-empty'),
-        icon: VynIconId.library,
-        title: 'No playlists yet',
-        body:
-            'Create a playlist on this device, save your current Up Next queue, or import an M3U, CSV, or Apple XML file.',
-        actionLabel: 'Create playlist',
-        actionKey: const Key('library-empty-create-playlist'),
-        onAction: controller.openCreatePlaylistEditor,
-      );
+      return [
+        SliverToBoxAdapter(
+          child: _EmptyStateCard(
+            key: const Key('library-playlists-empty'),
+            icon: VynIconId.library,
+            title: 'No playlists yet',
+            body:
+                'Create a playlist on this device, save your current Up Next queue, or import an M3U, CSV, or Apple XML file.',
+            actionLabel: 'Create playlist',
+            actionKey: const Key('library-empty-create-playlist'),
+            onAction: controller.openCreatePlaylistEditor,
+          ),
+        ),
+      ];
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final pl in playlists) ...[
-          _PlaylistCardRow(
-            playlist: pl,
-            onOpen: () => widget.onOpenPlaylist(pl.id),
-            onPlay: pl.entries.isEmpty
-                ? null
-                : () => onPlayTracks(
-                    pl.entries.map((e) => e.track).toList(growable: false),
-                  ),
-            onEdit: pl.isReadOnly
-                ? null
-                : () => controller.openEditPlaylistEditor(pl),
-            onExport: () => controller.exportPlaylistPayload(pl),
-            onDelete: pl.isReadOnly
-                ? null
-                : () => controller.requestDeletePlaylist(pl),
-          ),
-          const SizedBox(height: 10),
-        ],
-      ],
-    );
+    return [
+      SliverList.builder(
+        addAutomaticKeepAlives: false,
+        itemCount: playlists.length,
+        itemBuilder: (_, i) {
+          final pl = playlists[i];
+          return Padding(
+            key: ValueKey<String>(pl.id),
+            padding: const EdgeInsets.only(bottom: 10),
+            child: _PlaylistCardRow(
+              playlist: pl,
+              onOpen: () => widget.onOpenPlaylist(pl.id),
+              onPlay: pl.entries.isEmpty
+                  ? null
+                  : () => onPlayTracks(
+                      pl.entries.map((e) => e.track).toList(growable: false),
+                    ),
+              onEdit: pl.isReadOnly
+                  ? null
+                  : () => controller.openEditPlaylistEditor(pl),
+              onExport: () => controller.exportPlaylistPayload(pl),
+              onDelete: pl.isReadOnly
+                  ? null
+                  : () => controller.requestDeletePlaylist(pl),
+            ),
+          );
+        },
+      ),
+    ];
   }
 
-  Widget _buildSavedSongsTab({
+  List<Widget> _buildSavedSongsTabSlivers({
     required VynThemeData theme,
     required LibraryUiState libState,
     required ContentSettingsEntity contentFilter,
@@ -616,11 +629,10 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
         )
         .toList(growable: false);
     final colors = theme.colors;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Wrap(
+    final filterBar = SliverToBoxAdapter(
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Wrap(
           spacing: 8,
           runSpacing: 6,
           crossAxisAlignment: WrapCrossAlignment.center,
@@ -639,9 +651,14 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             ),
           ],
         ),
-        const SizedBox(height: 10),
-        if (items.isEmpty)
-          _EmptyStateCard(
+      ),
+    );
+
+    if (items.isEmpty) {
+      return [
+        filterBar,
+        SliverToBoxAdapter(
+          child: _EmptyStateCard(
             key: const Key('library-saved-empty'),
             icon: VynIconId.heart,
             title: libState.savedFilterLikedOnly
@@ -649,12 +666,24 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                 : 'No saved songs yet',
             body:
                 'Likes and saved songs stay in their chosen scope. Metadata saves never claim offline availability until downloaded or imported.',
-          )
-        else
-          for (var i = 0; i < items.length; i++) ...[
-            _SavedTrackRow(
-              item: items[i],
-              isCurrent: currentTrackId == items[i].track.id,
+          ),
+        ),
+      ];
+    }
+
+    return [
+      filterBar,
+      SliverList.builder(
+        addAutomaticKeepAlives: false,
+        itemCount: items.length,
+        itemBuilder: (_, i) {
+          final item = items[i];
+          return Padding(
+            key: ValueKey<String>(item.track.id),
+            padding: const EdgeInsets.only(bottom: 8),
+            child: _SavedTrackRow(
+              item: item,
+              isCurrent: currentTrackId == item.track.id,
               onPlay: () => onPlayTracks(
                 items.map((e) => e.track).toList(growable: false),
                 startIndex: i,
@@ -664,8 +693,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                   ? () => unawaited(
                       controller.performDeviceAction(
                         DeviceActionKind.like,
-                        track: items[i].track,
-                        accentArgb: items[i].accentArgb,
+                        track: item.track,
+                        accentArgb: item.accentArgb,
                       ),
                     )
                   : null,
@@ -675,7 +704,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                   ? () => unawaited(
                       controller.performDeviceAction(
                         DeviceActionKind.add,
-                        track: items[i].track,
+                        track: item.track,
                         targetPlaylistId:
                             libState.snapshot.devicePlaylists.first.id,
                       ),
@@ -683,73 +712,89 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                   : null,
               colors: colors,
             ),
-            const SizedBox(height: 8),
-          ],
-      ],
-    );
+          );
+        },
+      ),
+    ];
   }
 
-  Widget _buildAlbumsTab({
+  List<Widget> _buildAlbumsTabSlivers({
     required VynThemeData theme,
     required List<AlbumSummaryEntity> albums,
   }) {
     if (albums.isEmpty) {
-      return const _EmptyStateCard(
-        key: Key('library-albums-empty'),
-        icon: VynIconId.disc3,
-        title: 'No albums in this scope',
-        body: 'Saved albums for this scope will appear here.',
-      );
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final album in albums) ...[
-          _CollectionRowCard(
-            key: Key('library-album-${album.id}'),
-            accentArgb: album.accentArgb,
+      return const [
+        SliverToBoxAdapter(
+          child: _EmptyStateCard(
+            key: Key('library-albums-empty'),
             icon: VynIconId.disc3,
-            title: album.title,
-            subtitle: '${album.artistName} · ${album.year}',
-            onPressed: () => widget.onOpenAlbum(album.id),
+            title: 'No albums in this scope',
+            body: 'Saved albums for this scope will appear here.',
           ),
-          const SizedBox(height: 8),
-        ],
-      ],
-    );
+        ),
+      ];
+    }
+    return [
+      SliverList.builder(
+        addAutomaticKeepAlives: false,
+        itemCount: albums.length,
+        itemBuilder: (_, i) {
+          final album = albums[i];
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: _CollectionRowCard(
+              key: Key('library-album-${album.id}'),
+              accentArgb: album.accentArgb,
+              icon: VynIconId.disc3,
+              title: album.title,
+              subtitle: '${album.artistName} · ${album.year}',
+              onPressed: () => widget.onOpenAlbum(album.id),
+            ),
+          );
+        },
+      ),
+    ];
   }
 
-  Widget _buildArtistsTab({
+  List<Widget> _buildArtistsTabSlivers({
     required VynThemeData theme,
     required List<ArtistSummaryEntity> artists,
   }) {
     if (artists.isEmpty) {
-      return const _EmptyStateCard(
-        key: Key('library-artists-empty'),
-        icon: VynIconId.user,
-        title: 'No artists in this scope',
-        body: 'Artists saved in this scope will appear here.',
-      );
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final artist in artists) ...[
-          _CollectionRowCard(
-            key: Key('library-artist-${artist.id}'),
-            accentArgb: artist.accentArgb,
+      return const [
+        SliverToBoxAdapter(
+          child: _EmptyStateCard(
+            key: Key('library-artists-empty'),
             icon: VynIconId.user,
-            title: artist.name,
-            subtitle: artist.subtitle,
-            onPressed: () => widget.onOpenArtist(artist.id),
+            title: 'No artists in this scope',
+            body: 'Artists saved in this scope will appear here.',
           ),
-          const SizedBox(height: 8),
-        ],
-      ],
-    );
+        ),
+      ];
+    }
+    return [
+      SliverList.builder(
+        addAutomaticKeepAlives: false,
+        itemCount: artists.length,
+        itemBuilder: (_, i) {
+          final artist = artists[i];
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: _CollectionRowCard(
+              key: Key('library-artist-${artist.id}'),
+              accentArgb: artist.accentArgb,
+              icon: VynIconId.user,
+              title: artist.name,
+              subtitle: artist.subtitle,
+              onPressed: () => widget.onOpenArtist(artist.id),
+            ),
+          );
+        },
+      ),
+    ];
   }
 
-  Widget _buildHistoryTab({
+  List<Widget> _buildHistoryTabSlivers({
     required VynThemeData theme,
     required List<LibraryHistoryEntryEntity> history,
     required void Function(List<TrackEntity> tracks, {int startIndex})
@@ -758,97 +803,108 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   }) {
     final colors = theme.colors;
     if (history.isEmpty) {
-      return const _EmptyStateCard(
-        key: Key('library-history-empty'),
-        icon: VynIconId.history,
-        title: 'No listening history yet',
-        body: 'Tracks you play on this device appear here with play counts.',
-      );
+      return const [
+        SliverToBoxAdapter(
+          child: _EmptyStateCard(
+            key: Key('library-history-empty'),
+            icon: VynIconId.history,
+            title: 'No listening history yet',
+            body: 'Tracks you play on this device appear here with play counts.',
+          ),
+        ),
+      ];
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (var i = 0; i < history.length; i++) ...[
-          DecoratedBox(
-            key: Key('library-history-row-${history[i].track.id}'),
-            decoration: BoxDecoration(
-              color: colors.surface,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: currentTrackId == history[i].track.id
-                    ? colors.accent
-                    : colors.divider,
+    return [
+      SliverList.builder(
+        addAutomaticKeepAlives: false,
+        itemCount: history.length,
+        itemBuilder: (_, i) {
+          final entry = history[i];
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: DecoratedBox(
+              key: Key('library-history-row-${entry.track.id}'),
+              decoration: BoxDecoration(
+                color: colors.surface,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: currentTrackId == entry.track.id
+                      ? colors.accent
+                      : colors.divider,
+                ),
               ),
-            ),
-            child: VynPressable(
-              semanticLabel:
-                  'Play ${history[i].track.title}, ${history[i].playCount} plays',
-              borderRadius: 14,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              onPressed: () => onPlayTracks(
-                history.map((e) => e.track).toList(growable: false),
-                startIndex: i,
-              ),
-              child: ExcludeSemantics(
-                child: Row(
-                  children: [
-                    _MiniAccentBadge(
-                      accentArgb: history[i].accentArgb,
-                      icon: VynIconId.history,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            history[i].track.title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.typography.songTitle,
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            history[i].track.artistLine,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.typography.artist,
-                          ),
-                        ],
+              child: VynPressable(
+                semanticLabel:
+                    'Play ${entry.track.title}, ${entry.playCount} plays',
+                borderRadius: 14,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                onPressed: () => onPlayTracks(
+                  history.map((e) => e.track).toList(growable: false),
+                  startIndex: i,
+                ),
+                child: ExcludeSemantics(
+                  child: Row(
+                    children: [
+                      _MiniAccentBadge(
+                        accentArgb: entry.accentArgb,
+                        icon: VynIconId.history,
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: colors.surfaceElevated,
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(color: colors.divider),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        child: Text(
-                          '${history[i].playCount} plays',
-                          style: theme.typography.timestamp.copyWith(
-                            color: colors.textPrimary,
-                          ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              entry.track.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.typography.songTitle,
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              entry.track.artistLine,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.typography.artist,
+                            ),
+                          ],
                         ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 8),
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: colors.surfaceElevated,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: colors.divider),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          child: Text(
+                            '${entry.playCount} plays',
+                            style: theme.typography.timestamp.copyWith(
+                              color: colors.textPrimary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
-          const SizedBox(height: 8),
-        ],
-      ],
-    );
+          );
+        },
+      ),
+    ];
   }
 
-  Widget _buildUploadsTab({
+  List<Widget> _buildUploadsTabSlivers({
     required VynThemeData theme,
     required LibraryUiState libState,
     required ContentSettingsEntity contentFilter,
@@ -867,128 +923,135 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
         .toList(growable: false);
     final colors = theme.colors;
     if (uploads.isEmpty) {
-      return const _EmptyStateCard(
-        key: Key('library-uploads-empty'),
-        icon: VynIconId.upload,
-        title: 'No uploads in this scope',
-        body: 'Uploaded audio files will appear here.',
-      );
+      return const [
+        SliverToBoxAdapter(
+          child: _EmptyStateCard(
+            key: Key('library-uploads-empty'),
+            icon: VynIconId.upload,
+            title: 'No uploads in this scope',
+            body: 'Uploaded audio files will appear here.',
+          ),
+        ),
+      ];
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            _VynPillButton(
-              key: const Key('library-uploads-select-toggle'),
-              icon: VynIconId.listChecks,
-              label: libState.uploadSelectionMode
-                  ? 'Cancel selection'
-                  : 'Select uploads',
-              emphasized: libState.uploadSelectionMode,
-              onPressed: controller.toggleUploadSelectionMode,
-            ),
-            if (libState.uploadSelectionMode)
+    return [
+      SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
               _VynPillButton(
-                key: const Key('library-uploads-delete-selected'),
-                icon: VynIconId.trash2,
-                label: 'Delete (${libState.selectedUploadIds.length})',
-                destructive: true,
-                onPressed: controller.requestDeleteSelectedUploads,
+                key: const Key('library-uploads-select-toggle'),
+                icon: VynIconId.listChecks,
+                label: libState.uploadSelectionMode
+                    ? 'Cancel selection'
+                    : 'Select uploads',
+                emphasized: libState.uploadSelectionMode,
+                onPressed: controller.toggleUploadSelectionMode,
               ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        for (var i = 0; i < uploads.length; i++) ...[
-          Builder(
-            builder: (context) {
-              final upload = uploads[i];
-              final selected = libState.selectedUploadIds.contains(upload.id);
-              return DecoratedBox(
-                key: Key('library-upload-row-${upload.id}'),
-                decoration: BoxDecoration(
-                  color: selected ? colors.surfaceElevated : colors.surface,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: selected ? colors.accent : colors.divider,
-                    width: selected ? 1.5 : 1.0,
-                  ),
+              if (libState.uploadSelectionMode)
+                _VynPillButton(
+                  key: const Key('library-uploads-delete-selected'),
+                  icon: VynIconId.trash2,
+                  label: 'Delete (${libState.selectedUploadIds.length})',
+                  destructive: true,
+                  onPressed: controller.requestDeleteSelectedUploads,
                 ),
-                child: VynPressable(
-                  selected: selected,
-                  semanticLabel: libState.uploadSelectionMode
-                      ? '${selected ? "Deselect" : "Select"} upload ${upload.track.title}'
-                      : 'Play upload ${upload.track.title}',
-                  borderRadius: 14,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
-                  ),
-                  onPressed: () {
-                    if (libState.uploadSelectionMode) {
-                      controller.toggleUploadSelection(upload.id);
-                    } else {
-                      onPlayTracks(
-                        uploads.map((e) => e.track).toList(growable: false),
-                        startIndex: i,
-                      );
-                    }
-                  },
-                  child: ExcludeSemantics(
-                    child: Row(
-                      children: [
-                        VynIcon.id(
-                          libState.uploadSelectionMode
-                              ? (selected
-                                    ? VynIconId.check
-                                    : VynIconId.listChecks)
-                              : VynIconId.upload,
-                          variant: selected
-                              ? VynIconVariant.selected
-                              : VynIconVariant.outline,
-                          size: 20,
-                          color: selected ? colors.accent : colors.textPrimary,
-                          excludeFromSemantics: true,
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                upload.track.title,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.typography.songTitle,
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                '${upload.formatLabel} · ${_formatBytes(upload.sizeBytes)}',
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.typography.caption.copyWith(
-                                  color: colors.textSecondary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            },
+            ],
           ),
-          const SizedBox(height: 8),
-        ],
-      ],
-    );
+        ),
+      ),
+      SliverList.builder(
+        addAutomaticKeepAlives: false,
+        itemCount: uploads.length,
+        itemBuilder: (_, i) {
+          final upload = uploads[i];
+          final selected = libState.selectedUploadIds.contains(upload.id);
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: DecoratedBox(
+              key: Key('library-upload-row-${upload.id}'),
+              decoration: BoxDecoration(
+                color: selected ? colors.surfaceElevated : colors.surface,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: selected ? colors.accent : colors.divider,
+                  width: selected ? 1.5 : 1.0,
+                ),
+              ),
+              child: VynPressable(
+                selected: selected,
+                semanticLabel: libState.uploadSelectionMode
+                    ? '${selected ? "Deselect" : "Select"} upload ${upload.track.title}'
+                    : 'Play upload ${upload.track.title}',
+                borderRadius: 14,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                onPressed: () {
+                  if (libState.uploadSelectionMode) {
+                    controller.toggleUploadSelection(upload.id);
+                  } else {
+                    onPlayTracks(
+                      uploads.map((e) => e.track).toList(growable: false),
+                      startIndex: i,
+                    );
+                  }
+                },
+                child: ExcludeSemantics(
+                  child: Row(
+                    children: [
+                      VynIcon.id(
+                        libState.uploadSelectionMode
+                            ? (selected
+                                  ? VynIconId.check
+                                  : VynIconId.listChecks)
+                            : VynIconId.upload,
+                        variant: selected
+                            ? VynIconVariant.selected
+                            : VynIconVariant.outline,
+                        size: 20,
+                        color: selected ? colors.accent : colors.textPrimary,
+                        excludeFromSemantics: true,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              upload.track.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.typography.songTitle,
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '${upload.formatLabel} · ${_formatBytes(upload.sizeBytes)}',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.typography.caption.copyWith(
+                                color: colors.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    ];
   }
 
   Widget _buildPlaylistEditorPanel(

@@ -1307,9 +1307,70 @@ Spotify Transfer surfaces, dialogs, sheets, and Now Playing states:
 foldable hinge hardware, and live native audio/casting channels remain in the Real-Device QA
 Checklist below.
 
-### Real-Device QA Checklist (Cần kiểm thử trên thiết bị thật Android & iOS)
-Các hạng mục dưới đây không thể xác minh chỉ bằng host unit/widget test và cần kiểm tra khi build lên thiết bị thật:
-1. **Build & Packaging:** Android split-ABI APK/AAB (`arm64-v8a` + `armeabi-v7a`, API 26+) và iOS Xcode Archive/signing (iOS 17.0+).
+## [58] Phase 14: Performance, Memory/Idle Audit & Full Regression Suite
+
+Completed the full Phase 14 host/automated performance, lifecycle disposal, lazy-list virtualization,
+and regression closure (`MIGRATION_PLAN.md` §12–§13 `13.2`–`13.3`, `MOTION_SPEC.md`):
+
+- **Lifecycle, Idle CPU & Memory-Leak Audit (`flutter_app/lib/`):**
+  - Audited every `Timer`, `AnimationController`, `StreamSubscription`, `TextEditingController`,
+    `FocusNode`, `ScrollController`, `PageController`, and `WidgetsBindingObserver` across all
+    non-generated Dart files: 100% dispose/cancel verified, 0 background timers or repeating tickers
+    on idle/hidden tabs.
+  - **`SpotifyTransferController` (`spotify_transfer_controller.dart`):** Fixed an async disposal
+    race and potential 700ms poll `Timer` leak by adding `if (!mounted) return;` guards after every
+    `await` and inside `_schedulePoll()`, plus deterministic `_cancelPoll()` on `dispose()`,
+    `signOutSpotify()`, and `dismiss()`.
+- **Lazy List Virtualization & Rebuild Isolation for 1,000+ Tracks:**
+  - **`PlaylistDetailScreen` (`playlist_detail_screen.dart`):** Replaced eager
+    `SingleChildScrollView` + `Column` track rendering with lazy `CustomScrollView` +
+    `SliverList.builder` (and `ListView.builder` on foldable vertical-hinge secondary pane) with
+    `addAutomaticKeepAlives: false` and stable `ValueKey<String>(entry.occurrenceId)`.
+  - **`LibraryScreen` (`library_screen.dart`):** Converted `SingleChildScrollView` + `Column` across
+    Playlists, Saved/Songs, Albums, Artists, History, and Uploads tabs to lazy `CustomScrollView` +
+    `SliverList.builder` (`addAutomaticKeepAlives: false`), preventing off-screen widget retention on
+    1,000+ track histories and saved libraries.
+  - **`VynQueuePane` (`vyn_queue_pane.dart`):** Hoisted `currentArtists` formatting out of
+    `ListView.separated`'s `itemBuilder` and enabled `addAutomaticKeepAlives: false`.
+- **Comprehensive Stress & Regression Suite (`flutter_app/test/phase14_performance_regression_test.dart`):**
+  1. **1,200-track Playlist (`PlaylistDetailScreen`):** host build sanity, lazy virtualization proof
+     (`< 40` rows materialized at top, `#1199` unmounted), scroll start → end (`#0` evicted, `#1199`
+     rendered & tappable with exact `startIndex: 1199`), reorder/remove/Undo.
+  2. **1,200-track Queue (`VynQueuePane`):** lazy `ListView.separated` eviction, scroll start → end,
+     reorder/remove, and **0 rebuilds** under 30 ticks of 10 Hz `ProgressEvent`.
+  3. **1,000-track Library (`LibraryScreen`):** lazy `SliverList.builder` eviction across 1,000
+     history entries.
+  4. **Rapid Track Switch (`Next × 6` / `Prev` / `Seek`) & Theme/Font Switch Mid-Playback:**
+     monotonic `trackEpoch`/`artworkRevision`, zero stale cover, playing state preserved, and **0
+     rebuilds** of `NowPlayingScreen` under 25 ticks at 10 Hz.
+  5. **Lifecycle, Network Offline/Reconnect, Paused Seek Failure & Transfer Timer Leak:** Android
+     `androidRecentsSwiped` (`mobileClosed`) → cold reopen stays `paused`, offline play error →
+     retry recovery, upstream `#1605` failed seek keeps `paused`, and `SpotifyTransferController`
+     mid-flight `dispose()` produces 0 `StateError` and 0 leaked timers.
+  6. **Idle & Disposal Regression:** mount → interact → unmount across `VynApp` (4 tabs) and all
+     secondary screens (`SettingsScreen`, `RecognitionScreen`, `SpotifyTransferScreen`,
+     `NowPlayingScreen`) leaves 0 active tickers, 0 pending timers, and 0 leaked gateway stream
+     listeners.
+
+Host/automated verification on macOS ARM64 (scope: host unit/widget suite only — **not** physical
+device 60/120 Hz, battery/thermal, or live 1.0.3 upgrade telemetry):
+
+| Check | Result |
+|---|---|
+| `cargo test --manifest-path crates/vyn_core/Cargo.toml --lib` | **150/150 PASS** (zero warnings) |
+| `cargo test --manifest-path crates/vyn_bridge/Cargo.toml --lib` | **1/1 PASS** (zero warnings) |
+| `grep` Material/Cupertino imports in `flutter_app/lib/` | **0 occurrences** |
+| `flutter analyze --no-pub` (full `flutter_app`) | **0 issues** |
+| `flutter test --no-pub` (entire suite incl. `phase14_performance_regression_test.dart`) | **232/232 PASS, 0 failures** (+6 Phase 14 tests; 28 test files; 1 FFI `.dylib` test skipped on non-CI host) |
+| `python3 docs/migration/verify_phase0.py` | **21/21 PASS** |
+
+**Gate status:** Phase 14 automated performance, memory/idle disposal, lazy-list, and regression
+gate **CLOSED** on host. Physical-device 60/120 Hz frame pacing, battery/thermal comparison vs
+Rust 1.0.3, and real Android/iOS upgrade from `v1.0.3` remain **OPEN** for Phase 15 Real-Device QA.
+
+### Real-Device QA Checklist (Cần kiểm thử trên thiết bị thật Android & iOS — Phase 15)
+Các hạng mục dưới đây không thể xác minh chỉ bằng host unit/widget test và bắt buộc phải đo/kiểm chứng trên thiết bị thật trước khi phát hành `v1.1.0`:
+1. **Build, Signing & 1.0.3 Upgrade:** Android split-ABI APK/AAB (`arm64-v8a` + `armeabi-v7a`, API 26+, cùng signing identity với `v1.0.3`) và iOS Xcode Archive/signing (iOS 17.0+); kiểm thử nâng cấp thực tế từ bản Rust `v1.0.3` giữ nguyên dữ liệu và đường rollback.
 2. **Live WebView & Network Flows:** Đăng nhập Google InAppWebView → kiểm tra tạo playlist/like thật trên YouTube Music; đăng nhập Spotify InAppWebView (`sp_dc`) → đọc library & transfer/resume thật; kiểm tra Last.fm/ListenBrainz scrobble thật.
-3. **Native OS Channels:** Android `MediaSession` / iOS `MPRemoteCommandCenter` (màn hình khóa, tai nghe Bluetooth, audio focus interruption), native PiP trên Android/iOS, chuyển đầu ra Speaker ⇄ Bluetooth ⇄ AirPlay/Chromecast mDNS trên mạng LAN, và thu micro thật cho SongRec (`/recognize`).
-4. **Performance & Hardware UI:** Đo 60/120 Hz frame pacing, nhiệt độ/pin khi phát nền, Liquid Glass / iOS 26 `UIGlassEffect`, và bản lề màn hình gập vật lý (Foldable hinge).
+3. **Native OS Channels:** Android `MediaSession` / iOS `MPRemoteCommandCenter` (màn hình khóa, tai nghe Bluetooth, audio focus interruption, Android Recents swipe thật khi đang phát/tạm dừng/khởi tạo service), native PiP trên Android/iOS, chuyển đầu ra Speaker ⇄ Bluetooth ⇄ AirPlay/Chromecast mDNS trên mạng LAN, và thu micro thật cho SongRec (`/recognize`).
+4. **Real-Device Performance & Hardware UI:** Đo thực tế 60/120 Hz frame pacing (`16.67 ms` / `8.33 ms`, mục tiêu `< 1%` frame trễ), RSS/CPU idle, pin & nhiệt độ khi phát nền so sánh với Rust `v1.0.3`, Liquid Glass / iOS 26 `UIGlassEffect`, và bản lề màn hình gập vật lý (Foldable hinge).

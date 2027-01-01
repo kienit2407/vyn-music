@@ -79,23 +79,32 @@ class SpotifyTransferController extends StateNotifier<SpotifyTransferUiState> {
 
   @override
   void dispose() {
-    _poll?.cancel();
+    _cancelPoll();
     super.dispose();
+  }
+
+  void _cancelPoll() {
+    _poll?.cancel();
+    _poll = null;
   }
 
   /// Reads the account, job, resumable and lookup state, and polls while
   /// something is in flight.
   Future<void> load() async {
     await _refreshAccount();
+    if (!mounted) return;
     await _refreshJob();
+    if (!mounted) return;
     _schedulePoll();
   }
 
   Future<void> _refreshAccount() async {
     try {
       final account = await _gateway.spotifyAccount();
+      if (!mounted) return;
       state = state.copyWith(account: account, clearError: true);
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(error: '$e');
     }
   }
@@ -103,10 +112,14 @@ class SpotifyTransferController extends StateNotifier<SpotifyTransferUiState> {
   Future<void> _refreshJob() async {
     try {
       final job = await _gateway.transferJob();
+      if (!mounted) return;
       final resumable = await _gateway.transferResumable();
-      final lookup = state.lookup?.link == null
+      if (!mounted) return;
+      final lookupLink = state.lookup?.link;
+      final lookup = lookupLink == null
           ? null
-          : await _gateway.spotifyLookup(state.lookup!.link);
+          : await _gateway.spotifyLookup(lookupLink);
+      if (!mounted) return;
       state = state.copyWith(
         job: job,
         clearJob: job == null,
@@ -120,7 +133,8 @@ class SpotifyTransferController extends StateNotifier<SpotifyTransferUiState> {
   }
 
   void _schedulePoll() {
-    _poll?.cancel();
+    _cancelPoll();
+    if (!mounted) return;
     final job = state.job;
     final account = state.account;
     final inFlight = (job?.running ?? false) ||
@@ -130,7 +144,9 @@ class SpotifyTransferController extends StateNotifier<SpotifyTransferUiState> {
             state.lookup!.error == null);
     if (!inFlight) return;
     _poll = Timer(const Duration(milliseconds: 700), () async {
+      if (!mounted) return;
       await _refreshJob();
+      if (!mounted) return;
       if (state.account.loading) await _refreshAccount();
       if (mounted) _schedulePoll();
     });
@@ -138,21 +154,27 @@ class SpotifyTransferController extends StateNotifier<SpotifyTransferUiState> {
 
   /// Saves the pasted `sp_dc` cookie and reloads the account.
   Future<void> setCookie(String cookie) async {
+    if (!mounted) return;
     state = state.copyWith(busy: true, clearError: true);
     try {
       final account = await _gateway.spotifySetCookie(cookie);
+      if (!mounted) return;
       state = state.copyWith(account: account, busy: false);
       _schedulePoll();
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(busy: false, error: '$e');
     }
   }
 
   /// Clears the Spotify sign-in.
   Future<void> signOutSpotify() async {
+    if (!mounted) return;
+    _cancelPoll();
     state = state.copyWith(busy: true, clearError: true);
     try {
       final account = await _gateway.spotifySetCookie(null);
+      if (!mounted) return;
       state = state.copyWith(
         account: account,
         busy: false,
@@ -161,6 +183,7 @@ class SpotifyTransferController extends StateNotifier<SpotifyTransferUiState> {
         clearResumable: true,
       );
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(busy: false, error: '$e');
     }
   }
@@ -200,12 +223,14 @@ class SpotifyTransferController extends StateNotifier<SpotifyTransferUiState> {
   /// Looks up a pasted public playlist link (works even when signed out) and
   /// automatically selects it once resolved.
   Future<void> lookupLink(String link) async {
+    if (!mounted) return;
     if (link.trim().isEmpty) {
       state = state.copyWith(clearLookup: true);
       return;
     }
     try {
       final lookup = await _gateway.spotifyLookup(link.trim());
+      if (!mounted) return;
       final resolved = lookup?.entry;
       state = state.copyWith(
         lookup: lookup,
@@ -216,6 +241,7 @@ class SpotifyTransferController extends StateNotifier<SpotifyTransferUiState> {
       );
       _schedulePoll();
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(error: '$e');
     }
   }
@@ -224,6 +250,7 @@ class SpotifyTransferController extends StateNotifier<SpotifyTransferUiState> {
   /// [TransferResumableEntity] exists, resumes directly from its saved source
   /// and destination without requiring the user to re-pick them.
   Future<void> start({bool resume = false}) async {
+    if (!mounted) return;
     final resumable = state.resumable;
     final String? sourceId;
     final String sourceKind;
@@ -255,10 +282,13 @@ class SpotifyTransferController extends StateNotifier<SpotifyTransferUiState> {
         destName: destName,
         resume: resume,
       );
+      if (!mounted) return;
       state = state.copyWith(busy: false);
       await _refreshJob();
+      if (!mounted) return;
       _schedulePoll();
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(busy: false, error: '$e');
     }
   }
@@ -271,8 +301,10 @@ class SpotifyTransferController extends StateNotifier<SpotifyTransferUiState> {
     try {
       await _gateway.transferDecide(
           index: index, decision: decision, pick: pick);
+      if (!mounted) return;
       await _refreshJob();
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(error: '$e');
     }
   }
@@ -280,8 +312,12 @@ class SpotifyTransferController extends StateNotifier<SpotifyTransferUiState> {
   Future<void> setPaused(bool paused) async {
     try {
       await _gateway.transferSetPaused(paused);
+      if (!mounted) return;
       await _refreshJob();
+      if (!mounted) return;
+      _schedulePoll();
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(error: '$e');
     }
   }
@@ -289,9 +325,12 @@ class SpotifyTransferController extends StateNotifier<SpotifyTransferUiState> {
   Future<void> cancel() async {
     try {
       await _gateway.transferCancel();
+      if (!mounted) return;
       await _refreshJob();
+      if (!mounted) return;
       _schedulePoll();
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(error: '$e');
     }
   }
@@ -299,19 +338,27 @@ class SpotifyTransferController extends StateNotifier<SpotifyTransferUiState> {
   Future<void> finishReview() async {
     try {
       await _gateway.transferFinishReview();
+      if (!mounted) return;
       await _refreshJob();
+      if (!mounted) return;
       _schedulePoll();
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(error: '$e');
     }
   }
 
   Future<void> dismiss() async {
     try {
+      _cancelPoll();
       await _gateway.transferDismiss();
+      if (!mounted) return;
       state = state.copyWith(clearJob: true);
       await _refreshJob();
+      if (!mounted) return;
+      _schedulePoll();
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(error: '$e');
     }
   }
@@ -322,8 +369,10 @@ class SpotifyTransferController extends StateNotifier<SpotifyTransferUiState> {
     try {
       await _gateway.transferDiscard(
           sourceKind: r.sourceKind, sourceId: r.sourceId);
+      if (!mounted) return;
       state = state.copyWith(clearResumable: true);
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(error: '$e');
     }
   }

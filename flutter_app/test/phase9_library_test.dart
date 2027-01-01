@@ -417,6 +417,24 @@ vyn://track/vyn_local_01
 
   group('Phase 9 [40] LibraryScreen UI, Identity Isolation & Responsive QA', () {
     Future<void> tapVisible(WidgetTester tester, Finder finder) async {
+      if (finder.evaluate().isEmpty) {
+        final libScroll = find.byKey(const Key('library-scroll-view'));
+        if (libScroll.evaluate().isNotEmpty) {
+          final scrollable = find.descendant(
+            of: libScroll,
+            matching: find.byType(Scrollable),
+          ).first;
+          // Scroll up to top first, then scan down so lazy slivers materialize.
+          for (var i = 0; i < 6 && finder.evaluate().isEmpty; i++) {
+            await tester.drag(scrollable, const Offset(0, 300));
+            await tester.pumpAndSettle();
+          }
+          for (var i = 0; i < 12 && finder.evaluate().isEmpty; i++) {
+            await tester.drag(scrollable, const Offset(0, -250));
+            await tester.pumpAndSettle();
+          }
+        }
+      }
       await tester.ensureVisible(finder);
       await tester.pumpAndSettle();
       await tester.tap(finder);

@@ -558,74 +558,70 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
       ],
     );
 
-    final listSection = visible.isEmpty
-        ? Padding(
-            padding: const EdgeInsets.symmetric(vertical: 28),
-            child: Text(
-              plState.filterQuery.trim().isNotEmpty
-                  ? 'No tracks match "${plState.filterQuery.trim()}".'
-                  : 'This playlist has no tracks.',
-              key: const Key('playlist-entries-empty'),
-              textAlign: TextAlign.center,
-              style: theme.typography.artist,
-            ),
-          )
-        : Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (var i = 0; i < visible.length; i++)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: _PlaylistEntryRow(
-                    key: ValueKey<String>(visible[i].occurrenceId),
-                    index: i,
-                    entry: visible[i],
-                    selectionMode: plState.selectionMode,
-                    isSelected: plState.selectedOccurrenceIds.contains(
-                      visible[i].occurrenceId,
-                    ),
-                    isCurrent:
-                        !plState.selectionMode &&
-                        currentTrackId == visible[i].track.id,
-                    isPlaying:
-                        !plState.selectionMode &&
-                        currentTrackId == visible[i].track.id &&
-                        isPlaying,
-                    showReorderControls: canReorder,
-                    canMoveUp: i > 0,
-                    canMoveDown: i + 1 < visible.length,
-                    onTap: () {
-                      if (plState.selectionMode) {
-                        // Selection NEVER auto-plays (`FEATURE_PARITY.md`).
-                        controller.toggleSelectOccurrence(
-                          visible[i].occurrenceId,
-                        );
-                      } else {
-                        unawaited(
-                          actions.playTrackList(
-                            visible.map((e) => e.track).toList(growable: false),
-                            startIndex: i,
-                          ),
-                        );
-                      }
-                    },
-                    onMoveUp: i > 0
-                        ? () => controller.moveOccurrenceUp(
-                            visible[i].occurrenceId,
-                          )
-                        : null,
-                    onMoveDown: i + 1 < visible.length
-                        ? () => controller.moveOccurrenceDown(
-                            visible[i].occurrenceId,
-                          )
-                        : null,
-                    onRemove: () => controller.removeOccurrence(
-                      visible[i].occurrenceId,
-                    ),
-                  ),
+    final maxReadableWidth = hinge.layoutClass.maxReadableWidth;
+    final emptyEntriesWidget = Padding(
+      padding: const EdgeInsets.symmetric(vertical: 28),
+      child: Text(
+        plState.filterQuery.trim().isNotEmpty
+            ? 'No tracks match "${plState.filterQuery.trim()}".'
+            : 'This playlist has no tracks.',
+        key: const Key('playlist-entries-empty'),
+        textAlign: TextAlign.center,
+        style: theme.typography.artist,
+      ),
+    );
+
+    Widget buildEntryRow(int i, {bool constrainReadableWidth = false}) {
+      final entry = visible[i];
+      final row = Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: _PlaylistEntryRow(
+          key: ValueKey<String>(entry.occurrenceId),
+          index: i,
+          entry: entry,
+          selectionMode: plState.selectionMode,
+          isSelected: plState.selectedOccurrenceIds.contains(
+            entry.occurrenceId,
+          ),
+          isCurrent: !plState.selectionMode && currentTrackId == entry.track.id,
+          isPlaying:
+              !plState.selectionMode &&
+              currentTrackId == entry.track.id &&
+              isPlaying,
+          showReorderControls: canReorder,
+          canMoveUp: i > 0,
+          canMoveDown: i + 1 < visible.length,
+          onTap: () {
+            if (plState.selectionMode) {
+              // Selection NEVER auto-plays (`FEATURE_PARITY.md`).
+              controller.toggleSelectOccurrence(entry.occurrenceId);
+            } else {
+              unawaited(
+                actions.playTrackList(
+                  visible.map((e) => e.track).toList(growable: false),
+                  startIndex: i,
                 ),
-            ],
-          );
+              );
+            }
+          },
+          onMoveUp: i > 0
+              ? () => controller.moveOccurrenceUp(entry.occurrenceId)
+              : null,
+          onMoveDown: i + 1 < visible.length
+              ? () => controller.moveOccurrenceDown(entry.occurrenceId)
+              : null,
+          onRemove: () => controller.removeOccurrence(entry.occurrenceId),
+        ),
+      );
+      if (!constrainReadableWidth) return row;
+      return Align(
+        alignment: AlignmentDirectional.topCenter,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: maxReadableWidth),
+          child: row,
+        ),
+      );
+    }
 
     final useVerticalHinge =
         hinge.hasVerticalSplit &&
@@ -636,10 +632,18 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
         padding: EdgeInsets.fromLTRB(hPad, 8, hPad, imeBottom + 20),
         child: headerSection,
       );
-      final endPane = SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(hPad, 8, hPad, imeBottom + 20),
-        child: listSection,
-      );
+      final endPane = visible.isEmpty
+          ? SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(hPad, 8, hPad, imeBottom + 20),
+              child: emptyEntriesWidget,
+            )
+          : ListView.builder(
+              key: const Key('playlist-entries-list'),
+              addAutomaticKeepAlives: false,
+              padding: EdgeInsets.fromLTRB(hPad, 8, hPad, imeBottom + 20),
+              itemCount: visible.length,
+              itemBuilder: (_, i) => buildEntryRow(i),
+            );
       return Row(
         textDirection: TextDirection.ltr,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -660,24 +664,55 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
       );
     }
 
-    return SingleChildScrollView(
-      padding: EdgeInsetsDirectional.fromSTEB(hPad, 8, hPad, imeBottom + 24),
-      child: Align(
-        alignment: AlignmentDirectional.topCenter,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: hinge.layoutClass.maxReadableWidth,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              headerSection,
-              const SizedBox(height: 16),
-              listSection,
-            ],
+    return CustomScrollView(
+      key: const Key('playlist-entries-list'),
+      slivers: [
+        SliverPadding(
+          padding: EdgeInsetsDirectional.fromSTEB(hPad, 8, hPad, 16),
+          sliver: SliverToBoxAdapter(
+            child: Align(
+              alignment: AlignmentDirectional.topCenter,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: maxReadableWidth),
+                child: headerSection,
+              ),
+            ),
           ),
         ),
-      ),
+        if (visible.isEmpty)
+          SliverPadding(
+            padding: EdgeInsetsDirectional.fromSTEB(
+              hPad,
+              0,
+              hPad,
+              imeBottom + 24,
+            ),
+            sliver: SliverToBoxAdapter(
+              child: Align(
+                alignment: AlignmentDirectional.topCenter,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: maxReadableWidth),
+                  child: emptyEntriesWidget,
+                ),
+              ),
+            ),
+          )
+        else
+          SliverPadding(
+            padding: EdgeInsetsDirectional.fromSTEB(
+              hPad,
+              0,
+              hPad,
+              imeBottom + 24,
+            ),
+            sliver: SliverList.builder(
+              addAutomaticKeepAlives: false,
+              itemCount: visible.length,
+              itemBuilder: (_, i) =>
+                  buildEntryRow(i, constrainReadableWidth: true),
+            ),
+          ),
+      ],
     );
   }
 }

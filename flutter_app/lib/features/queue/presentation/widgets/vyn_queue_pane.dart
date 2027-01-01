@@ -37,6 +37,9 @@ class VynQueuePane extends ConsumerWidget {
     );
     final pendingUndo = actionState.pendingUndo;
     final failure = actionState.lastFailure;
+    final currentArtists = currentTrack == null
+        ? ''
+        : currentTrack.artists.map((a) => a.name).join(', ');
 
     return Column(
       key: const Key('vyn-queue-pane'),
@@ -80,6 +83,7 @@ class VynQueuePane extends ConsumerWidget {
               ? _QueueEmptyState(theme: theme)
               : ListView.separated(
                   key: const Key('queue-list-view'),
+                  addAutomaticKeepAlives: false,
                   physics: const AlwaysScrollableScrollPhysics(),
                   // Upstream `#113`: include bottom safe-area + control clearance
                   // so half-screen Up Next always scrolls cleanly to the last track.
@@ -95,9 +99,6 @@ class VynQueuePane extends ConsumerWidget {
                     final item = queue.items[index];
                     final isCurrent = queue.currentIndex == index;
                     final catalogItem = catalogById[item.trackId];
-                    final currentArtists = currentTrack == null
-                        ? ''
-                        : currentTrack.artists.map((a) => a.name).join(', ');
                     final catalogArtists = catalogItem == null
                         ? ''
                         : catalogItem.track.artists
